@@ -11,9 +11,7 @@ Material:
   m_Shader: {fileID: 4800000, guid: 456879bc4c5cf2042b35700e494bdf0b, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords:
-  - _ENABLEHORIZONTALBENDING_ON
-  - _ENABLEVERTICALBENDING_ON
+  m_ValidKeywords: []
   m_InvalidKeywords:
   - _ENABLEHORIZONTALMOVEMENT_ON
   - _ENABLEMAINBENDING_ON
@@ -106,10 +104,10 @@ Material:
     - _DBVerticalPhase: 1
     - _DetailNormalMapScale: 1
     - _DstBlend: 0
-    - _EnableHorizontalBending: 1
+    - _EnableHorizontalBending: 0
     - _EnableHorizontalMovement: 1
     - _EnableMainBending: 1
-    - _EnableVerticalBending: 1
+    - _EnableVerticalBending: 0
     - _EnableVerticalMovement: 1
     - _EnvironmentReflections: 1
     - _GlossMapScale: 1
@@ -124,9 +122,9 @@ Material:
     - _MBMaxHeight: 7
     - _MBPhase: 2
     - _MBWindBlend: 0
-    - _MBWindDir: 0
+    - _MBWindDir: 41
     - _MBWindDirFrequency: 0.2
-    - _MBWindDirOffset: 82
+    - _MBWindDirOffset: 0
     - _MBWindDirOffsetFrequency: 1
     - _MBWindDirOffsetPhase: 1
     - _MBWindDirPhase: 1
