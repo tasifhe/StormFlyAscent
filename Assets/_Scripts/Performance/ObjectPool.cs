@@ -28,7 +28,10 @@ public class ObjectPool : MonoBehaviour
         if (Instance == null)
         {
             Instance = this;
-            DontDestroyOnLoad(gameObject);
+            if (transform.parent == null)
+            {
+                DontDestroyOnLoad(gameObject);
+            }
             
             if (poolParent == null)
             {
@@ -42,6 +45,14 @@ public class ObjectPool : MonoBehaviour
         }
     }
     
+    /// <summary>
+    /// Pre-warm a pool using the configured defaultPoolSize
+    /// </summary>
+    public void WarmPool(GameObject prefab)
+    {
+        WarmPool(prefab, defaultPoolSize);
+    }
+
     /// <summary>
     /// Pre-warm a pool with a specific number of objects
     /// Call this in Start() for objects you know you'll need
@@ -108,19 +119,20 @@ public class ObjectPool : MonoBehaviour
             }
         }
         
-        GameObject obj;
-        
-        // Get from pool or create new
-        if (pools[key].Count > 0)
+        GameObject obj = null;
+
+        // Dequeue valid (non-destroyed) object from pool
+        while (pools[key].Count > 0 && obj == null)
         {
             obj = pools[key].Dequeue();
         }
-        else
+
+        if (obj == null)
         {
             if (allowPoolExpansion)
             {
                 obj = CreateNewObject(prefab, key);
-                
+
                 if (showDebugLogs)
                 {
                     Debug.Log($"[ObjectPool] Pool '{key}' expanded (created new object)");

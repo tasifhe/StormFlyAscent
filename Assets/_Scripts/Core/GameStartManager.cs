@@ -12,24 +12,36 @@ public class GameStartManager : MonoBehaviour
     [SerializeField] private CountdownController countdownController;
 
     [Header("Settings")]
-    [SerializeField] private float maxWaitTime = 5f;
+    [SerializeField] private float maxWaitTime = 2.5f; // Reduced for faster restarts
 
     private bool hasStarted = false;
+    private CoreMovementController coreMovement;
+    private Runner playerRunner;
 
     private void Awake()
     {
         // PAUSE THE GAME IMMEDIATELY - before anything can move
+        // This ensures zero gameplay happens before countdown completes
         Time.timeScale = 0f;
-        Debug.Log("[GameStartManager] Game paused immediately on scene load");
+        Debug.Log("[GameStartManager] ✓ Game paused on scene load - awaiting countdown");
 
         // Auto-find character (OPTIONAL - game can work without it)
         if (character == null)
         {
             character = FindFirstObjectByType<Character>();
-            if (character == null)
-            {
-                Debug.LogWarning("[GameStartManager] Character component not found - continuing without it");
-            }
+        }
+
+        // Also support active Player.prefab stack (CoreMovementController + Runner)
+        coreMovement = character != null
+            ? character.GetComponent<CoreMovementController>()
+            : FindFirstObjectByType<CoreMovementController>();
+        playerRunner = character != null
+            ? character.GetComponent<Runner>()
+            : (coreMovement != null ? coreMovement.GetComponent<Runner>() : null);
+
+        if (character == null && coreMovement == null)
+        {
+            Debug.LogWarning("[GameStartManager] No Character or CoreMovementController found - continuing without player lock");
         }
 
         // Auto-find countdown controller
@@ -38,13 +50,11 @@ public class GameStartManager : MonoBehaviour
             countdownController = FindFirstObjectByType<CountdownController>();
         }
 
-        // Disable ALL character components to prevent ANY movement
+        // Disable player movement components to prevent ANY movement before countdown ends
         if (character != null)
         {
-            // Disable Character script
             character.enabled = false;
 
-            // Disable Path Follower (Movement)
             var follower = character.GetComponent<CharacterPathFollower>();
             if (follower != null)
             {
@@ -52,18 +62,22 @@ public class GameStartManager : MonoBehaviour
                 Debug.Log("[GameStartManager] Disabled CharacterPathFollower");
             }
 
-            // Disable Input
             var input = character.GetComponent<CharacterInput>();
             if (input != null)
             {
                 input.enabled = false;
                 Debug.Log("[GameStartManager] Disabled CharacterInput");
             }
+        }
 
-            // Disable Animation (Optional, keeps it in T-pose if disabled, maybe keep enabled for idle?)
-            // Keeping animation enabled usually looks better (idle loop)
+        if (coreMovement != null)
+        {
+            coreMovement.enabled = false;
+        }
 
-            Debug.Log("[GameStartManager] Character components disabled until game starts");
+        if (playerRunner != null && !(playerRunner is CharacterPathFollower))
+        {
+            playerRunner.enabled = false;
         }
     }
 
@@ -72,16 +86,24 @@ public class GameStartManager : MonoBehaviour
         StartCoroutine(WaitForLevelAndStart());
     }
 
+    private void OnDestroy()
+    {
+        if (countdownController != null)
+        {
+            countdownController.OnCountdownComplete -= OnCountdownFinished;
+        }
+    }
+
     private IEnumerator WaitForLevelAndStart()
     {
         Debug.Log("[GameStartManager] Waiting for level...");
 
-        float waitStart = Time.time;
+        float waitStart = Time.realtimeSinceStartup;
 
-        // Wait for LevelGenerator instance
+        // Wait for LevelGenerator instance using unscaled realtime (timeScale is 0)
         while (LevelGenerator.instance == null)
         {
-            if (Time.time - waitStart > maxWaitTime)
+            if (Time.realtimeSinceStartup - waitStart > maxWaitTime)
             {
                 Debug.LogWarning("[GameStartManager] LevelGenerator timeout, starting anyway");
                 break;
@@ -92,10 +114,10 @@ public class GameStartManager : MonoBehaviour
         // Wait for level to be ready
         if (LevelGenerator.instance != null)
         {
-            waitStart = Time.time;
+            waitStart = Time.realtimeSinceStartup;
             while (!LevelGenerator.instance.ready)
             {
-                if (Time.time - waitStart > maxWaitTime)
+                if (Time.realtimeSinceStartup - waitStart > maxWaitTime)
                 {
                     Debug.LogWarning("[GameStartManager] Level not ready, starting anyway");
                     break;
@@ -104,11 +126,8 @@ public class GameStartManager : MonoBehaviour
             }
         }
 
-        // Single frame to ensure everything is initialized
-        yield return null;
-
         // Game is already paused from Awake - start countdown immediately
-        Debug.Log("[GameStartManager] Level ready, starting countdown");
+        Debug.Log("[GameStartManager] Level ready, starting countdown NOW");
 
         // Start countdown if available, otherwise start game directly
         if (countdownController != null)
@@ -140,25 +159,29 @@ public class GameStartManager : MonoBehaviour
         if (hasStarted) return;
         hasStarted = true;
 
-        // Enable and initialize character (if it exists)
+        // Enable and initialize legacy Character stack if present
         if (character != null)
         {
-            // Enable Path Follower first
             var follower = character.GetComponent<CharacterPathFollower>();
             if (follower != null) follower.enabled = true;
 
-            // Enable Input
             var input = character.GetComponent<CharacterInput>();
             if (input != null) input.enabled = true;
 
-            // Finally enable Character and Initialize
             character.enabled = true;
             character.InitializeCharacter();
             Debug.Log("[GameStartManager] ✅ Character started!");
         }
-        else
+
+        // Enable active Player.prefab stack
+        if (playerRunner != null && !(playerRunner is CharacterPathFollower))
         {
-            Debug.Log("[GameStartManager] ✅ Game started (no Character component)");
+            playerRunner.enabled = true;
+        }
+
+        if (coreMovement != null)
+        {
+            coreMovement.enabled = true;
         }
 
         Debug.Log("[GameStartManager] ✅ Game started!");

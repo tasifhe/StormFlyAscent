@@ -1,4 +1,7 @@
 using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 /// <summary>
 /// DEBUG SCRIPT - Add this to test countdown manually
@@ -8,8 +11,15 @@ public class CountdownDebugTester : MonoBehaviour
 {
     private void Update()
     {
+        bool spacePressed = false;
+#if ENABLE_INPUT_SYSTEM
+        spacePressed = Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame;
+#elif ENABLE_LEGACY_INPUT_MANAGER
+        spacePressed = Input.GetKeyDown(KeyCode.Space);
+#endif
+
         // Press Space to trigger countdown
-        if (Input.GetKeyDown(KeyCode.Space))
+        if (spacePressed)
         {
             Debug.Log("[DEBUG] Space pressed - searching for CountdownController...");
 

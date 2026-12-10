@@ -1,4 +1,7 @@
 using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 /// <summary>
 /// Simple debugger to visualize Gyro/Accelerometer values on screen
@@ -7,6 +10,16 @@ using UnityEngine;
 public class GyroDebugger : MonoBehaviour
 {
     private GUIStyle style;
+
+    private void OnEnable()
+    {
+#if ENABLE_INPUT_SYSTEM
+        if (Accelerometer.current != null && !Accelerometer.current.enabled)
+        {
+            InputSystem.EnableDevice(Accelerometer.current);
+        }
+#endif
+    }
 
     private void Start()
     {
@@ -17,9 +30,19 @@ public class GyroDebugger : MonoBehaviour
 
     private void OnGUI()
     {
-        float accelX = Input.acceleration.x;
-        float accelY = Input.acceleration.y;
-        float accelZ = Input.acceleration.z;
+        Vector3 accel = Vector3.zero;
+#if ENABLE_INPUT_SYSTEM
+        if (Accelerometer.current != null)
+        {
+            accel = Accelerometer.current.acceleration.ReadValue();
+        }
+#elif ENABLE_LEGACY_INPUT_MANAGER
+        accel = Input.acceleration;
+#endif
+
+        float accelX = accel.x;
+        float accelY = accel.y;
+        float accelZ = accel.z;
 
         bool isEnabled = SettingsManager.IsGyroControlEnabled();
 

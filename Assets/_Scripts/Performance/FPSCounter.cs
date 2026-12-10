@@ -23,8 +23,8 @@ public class FPSCounter : MonoBehaviour
     [Header("Display Settings")]
     [Tooltip("Assign your own Canvas TextMeshProUGUI here, or leave empty to auto-create")]
     [SerializeField] private TextMeshProUGUI fpsText;
-    [SerializeField] private bool showFPS = true;
-    [SerializeField] private bool alwaysShowInBuilds = true; // Always show FPS in builds
+    [SerializeField] private bool showFPS = false;
+    [SerializeField] private bool alwaysShowInBuilds = false; // Toggleable via F1 or 3-finger tap in builds
     
     [Header("Auto-Create Settings (only if fpsText is not assigned)")]
     [SerializeField] private bool autoCreateIfMissing = true;
@@ -56,13 +56,14 @@ public class FPSCounter : MonoBehaviour
     
     private void Start()
     {
-        // Force show FPS in builds if enabled
-        #if !UNITY_EDITOR
-        if (alwaysShowInBuilds)
+        // Ensure EnhancedTouch is enabled for 3-finger mobile toggle
+        UnityEngine.InputSystem.EnhancedTouch.EnhancedTouchSupport.Enable();
+
+        // Force show FPS in development builds or if explicitly enabled
+        if (!Application.isEditor)
         {
-            showFPS = true;
+            showFPS = Debug.isDebugBuild || alwaysShowInBuilds;
         }
-        #endif
         
         // Create FPS text if not assigned and auto-create is enabled
         if (fpsText == null && autoCreateIfMissing && showFPS)
@@ -76,16 +77,15 @@ public class FPSCounter : MonoBehaviour
             fpsText.gameObject.SetActive(showFPS);
         }
         
-        // Don't destroy on scene load
-        DontDestroyOnLoad(gameObject);
+        // DontDestroyOnLoad only works on root GameObjects
+        if (transform.parent == null)
+        {
+            DontDestroyOnLoad(gameObject);
+        }
         
         if (fpsText != null)
         {
             Debug.Log("[FPSCounter] Initialized - Press F1 to toggle display");
-        }
-        else
-        {
-            Debug.LogWarning("[FPSCounter] No TextMeshProUGUI assigned and auto-create is disabled!");
         }
     }
     
@@ -94,9 +94,7 @@ public class FPSCounter : MonoBehaviour
         // Toggle display with F1 key (New Input System)
         if (Keyboard.current != null && Keyboard.current.f1Key.wasPressedThisFrame)
         {
-            showFPS = !showFPS;
-            if (fpsText != null)
-                fpsText.gameObject.SetActive(showFPS);
+            ToggleDisplay();
         }
         
         // Toggle with 3-finger tap on mobile (for builds)
@@ -115,9 +113,7 @@ public class FPSCounter : MonoBehaviour
             
             if (allBegan)
             {
-                showFPS = !showFPS;
-                if (fpsText != null)
-                    fpsText.gameObject.SetActive(showFPS);
+                ToggleDisplay();
             }
         }
         #endif
@@ -138,7 +134,7 @@ public class FPSCounter : MonoBehaviour
             // Track min/max/avg
             if (fps < minFPS) minFPS = fps;
             if (fps > maxFPS) maxFPS = fps;
-            avgFPS = (avgFPS + fps) / 2f;
+            avgFPS = avgFPS <= 0f ? fps : Mathf.Lerp(avgFPS, fps, 0.1f);
             
             UpdateFPSDisplay();
             
@@ -246,6 +242,10 @@ public class FPSCounter : MonoBehaviour
     public void ToggleDisplay()
     {
         showFPS = !showFPS;
+        if (showFPS && fpsText == null && autoCreateIfMissing)
+        {
+            CreateFPSText();
+        }
         if (fpsText != null)
             fpsText.gameObject.SetActive(showFPS);
     }

@@ -36,6 +36,12 @@ public class ObstacleManager : MonoBehaviour
     [Tooltip("Enable game over system")]
     public bool useGameOverSystem = true;
 
+    [Header("Rewards")]
+    [Tooltip("Coins awarded per successful obstacle pass")]
+    [SerializeField] private int coinsPerObstacle = 1;
+
+    public bool IsGameOver { get; private set; }
+
     private int consecutiveSuccesses = 0;
     private float currentComboMultiplier = 1f;
 
@@ -57,6 +63,9 @@ public class ObstacleManager : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void EnsureInstance()
     {
+        if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == SceneNames.MAIN_MENU)
+            return;
+
         if (Instance == null)
         {
             GameObject managerObj = new GameObject("ObstacleManager (Auto-Created)");
@@ -110,6 +119,11 @@ public class ObstacleManager : MonoBehaviour
 
         AddScore(earnedPoints);
 
+        if (coinsPerObstacle > 0)
+        {
+            CustomizationManager.AddCoins(coinsPerObstacle);
+        }
+
         Debug.Log($"✓ Obstacle passed! +{earnedPoints} points (x{currentComboMultiplier:F1} combo)");
     }
 
@@ -130,6 +144,9 @@ public class ObstacleManager : MonoBehaviour
 
     private void TriggerGameOver()
     {
+        if (IsGameOver) return;
+        IsGameOver = true;
+
         Debug.Log("[ObstacleManager] GAME OVER!");
         OnGameOver?.Invoke();
 
@@ -142,8 +159,9 @@ public class ObstacleManager : MonoBehaviour
     /// </summary>
     public void RestartGame()
     {
-        // Reset time scale first
+        // Reset time scale and caches first
         Time.timeScale = 1f;
+        PlayerDetectionUtility.ClearCache();
 
         // Reset stats before reloading
         ResetStats();
@@ -171,6 +189,7 @@ public class ObstacleManager : MonoBehaviour
     public void LoadMainMenu(string mainMenuSceneName = "Main Menu")
     {
         Time.timeScale = 1f;
+        PlayerDetectionUtility.ClearCache();
 
         // Use MenuSceneManager for loading main menu if available, otherwise fallback
         MenuSceneManager menuManager = MenuSceneManager.Instance;
@@ -213,6 +232,7 @@ public class ObstacleManager : MonoBehaviour
     /// </summary>
     public void ResetStats()
     {
+        IsGameOver = false;
         totalObstaclesPassed = 0;
         successfulPasses = 0;
         failedPasses = 0;

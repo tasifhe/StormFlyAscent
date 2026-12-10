@@ -20,10 +20,11 @@ public class CoreCameraController : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (cameraHolder == null || playerTransform == null) return;
+        if (cameraHolder == null || playerTransform == null || Time.deltaTime <= 0f) return;
 
+        float posT = 1f - Mathf.Exp(-positionSmoothSpeed * Time.deltaTime);
         Vector3 targetPosition = cameraHolder.localPosition;
-        targetPosition.x = Mathf.Lerp(cameraHolder.localPosition.x, playerTransform.localPosition.x + offset.x, positionSmoothSpeed * Time.deltaTime);
+        targetPosition.x = Mathf.Lerp(cameraHolder.localPosition.x, playerTransform.localPosition.x + offset.x, posT);
         cameraHolder.localPosition = targetPosition;
 
         if (enableRotation)
@@ -33,7 +34,8 @@ public class CoreCameraController : MonoBehaviour
             float targetRotationY = Mathf.Clamp(directionToPlayer.x * horizontalRotationAmount, -maxHorizontalRotation, maxHorizontalRotation);
 
             Quaternion targetRotation = Quaternion.Euler(targetRotationX, targetRotationY, 0f);
-            cameraHolder.localRotation = Quaternion.Lerp(cameraHolder.localRotation, targetRotation, rotationSmoothSpeed * Time.deltaTime);
+            float rotT = 1f - Mathf.Exp(-rotationSmoothSpeed * Time.deltaTime);
+            cameraHolder.localRotation = Quaternion.Lerp(cameraHolder.localRotation, targetRotation, rotT);
         }
     }
 }

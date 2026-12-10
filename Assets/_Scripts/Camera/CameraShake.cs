@@ -19,6 +19,7 @@ public class CameraShake : MonoBehaviour
 
     private Vector3 originalPosition;
     private bool isShaking = false;
+    private Coroutine shakeCoroutine;
 
     private void Awake()
     {
@@ -56,10 +57,15 @@ public class CameraShake : MonoBehaviour
         }
     }
 
+    private void OnDisable()
+    {
+        StopShake();
+    }
+
     /// <summary>
-    /// Shake the camera with given intensity and duration
+    /// Shake the camera with given intensity and duration (uses default shakeDuration when duration <= 0)
     /// </summary>
-    public void Shake(float intensity = 1f, float duration = 0.3f)
+    public void Shake(float intensity = 1f, float duration = -1f)
     {
         if (cameraTransform == null)
         {
@@ -67,31 +73,46 @@ public class CameraShake : MonoBehaviour
             return;
         }
 
-        StopAllCoroutines();
-        StartCoroutine(ShakeCoroutine(intensity, duration));
+        if (!isShaking)
+        {
+            originalPosition = cameraTransform.localPosition;
+        }
+
+        if (shakeCoroutine != null)
+        {
+            StopCoroutine(shakeCoroutine);
+        }
+
+        float effectiveDuration = duration > 0f ? duration : shakeDuration;
+        shakeCoroutine = StartCoroutine(ShakeCoroutine(intensity, effectiveDuration));
     }
 
     private IEnumerator ShakeCoroutine(float intensity, float duration)
     {
         isShaking = true;
         float elapsed = 0f;
+        float seed = Random.Range(0f, 100f);
+        float safeDuration = Mathf.Max(duration, 0.01f);
 
-        while (elapsed < duration)
+        while (elapsed < safeDuration)
         {
-            // Random offset based on intensity
-            float x = Random.Range(-1f, 1f) * shakeIntensity * intensity;
-            float y = Random.Range(-1f, 1f) * shakeIntensity * intensity;
-            float z = Random.Range(-1f, 1f) * shakeIntensity * intensity * 0.5f; // Less Z movement
+            float damper = 1f - Mathf.Clamp01(elapsed / safeDuration);
+            float sample = seed + elapsed * shakeFrequency;
+
+            float x = (Mathf.PerlinNoise(sample, 0f) * 2f - 1f) * shakeIntensity * intensity * damper;
+            float y = (Mathf.PerlinNoise(0f, sample) * 2f - 1f) * shakeIntensity * intensity * damper;
+            float z = (Mathf.PerlinNoise(sample, sample) * 2f - 1f) * shakeIntensity * intensity * 0.5f * damper;
 
             cameraTransform.localPosition = originalPosition + new Vector3(x, y, z);
 
-            elapsed += Time.deltaTime;
+            elapsed += Time.unscaledDeltaTime;
             yield return null;
         }
 
         // Reset to original position
         cameraTransform.localPosition = originalPosition;
         isShaking = false;
+        shakeCoroutine = null;
     }
 
     /// <summary>

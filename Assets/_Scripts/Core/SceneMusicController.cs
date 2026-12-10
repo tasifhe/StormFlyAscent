@@ -36,7 +36,7 @@ public class SceneMusicController : MonoBehaviour
 
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlayMusic(sceneMusic, true, loopMusic);
+            AudioManager.Instance.PlayMusic(sceneMusic, true, loopMusic, fadeDuration);
             Debug.Log($"[SceneMusic] Playing: {sceneMusic.name}");
         }
         else
@@ -49,7 +49,7 @@ public class SceneMusicController : MonoBehaviour
     {
         if (AudioManager.Instance != null && sceneMusic != null)
         {
-            AudioManager.Instance.PlayMusic(sceneMusic, true, loopMusic);
+            AudioManager.Instance.PlayMusic(sceneMusic, true, loopMusic, fadeDuration);
         }
     }
 }

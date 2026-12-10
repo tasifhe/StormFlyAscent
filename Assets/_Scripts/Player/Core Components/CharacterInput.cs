@@ -2,16 +2,31 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// CharacterInput - Simple input handler for joystick and keyboard
+/// CharacterInput - Optimized input handler for joystick and keyboard
+/// MOBILE OPTIMIZED: Reduced allocations, cached references
 /// </summary>
 [RequireComponent(typeof(Character))]
 public class CharacterInput : MonoBehaviour
 {
     [Header("Input References")]
     public DynamicJoystick joystick;
+    
+    [Header("Mobile Optimization")]
+    [Tooltip("Smooth input on mobile for better feel")]
+    [SerializeField] private bool smoothInput = true;
+    [SerializeField] private float inputSmoothTime = 0.1f;
 
     // Current input values
     private Vector2 currentInput;
+    private Vector2 targetInput;
+    private Vector2 inputVelocity;
+    
+    // Cached references
+    private Keyboard keyboard;
+    private bool hasKeyboard;
+    
+    // Reusable vectors to reduce allocations
+    private static readonly Vector2 zero = Vector2.zero;
 
     private void Awake()
     {
@@ -20,6 +35,10 @@ public class CharacterInput : MonoBehaviour
         {
             joystick = FindFirstObjectByType<DynamicJoystick>();
         }
+        
+        // Cache keyboard reference
+        keyboard = Keyboard.current;
+        hasKeyboard = keyboard != null;
     }
 
     private void Update()
@@ -29,37 +48,56 @@ public class CharacterInput : MonoBehaviour
 
     private void ReadInput()
     {
-        currentInput = Vector2.zero;
+        targetInput = zero;
 
         // 1. Joystick input (priority for mobile)
         if (joystick != null)
         {
-            Vector2 joystickInput = new Vector2(joystick.Horizontal, joystick.Vertical);
-            if (joystickInput.sqrMagnitude > 0.01f)
+            float h = joystick.Horizontal;
+            float v = joystick.Vertical;
+            
+            // Check magnitude before creating vector (micro-optimization)
+            if (h * h + v * v > 0.0001f)
             {
-                currentInput = joystickInput;
-                return;
+                targetInput.x = h;
+                targetInput.y = v;
             }
         }
 
-        // 2. Keyboard input (WASD/Arrows)
-        if (Keyboard.current != null)
+        // 2. Keyboard input fallback (WASD/Arrows)
+        if (targetInput.sqrMagnitude <= 0.0001f)
         {
-            Vector2 keyboardInput = Vector2.zero;
-
-            if (Keyboard.current.wKey.isPressed || Keyboard.current.upArrowKey.isPressed)
-                keyboardInput.y += 1f;
-            if (Keyboard.current.sKey.isPressed || Keyboard.current.downArrowKey.isPressed)
-                keyboardInput.y -= 1f;
-            if (Keyboard.current.aKey.isPressed || Keyboard.current.leftArrowKey.isPressed)
-                keyboardInput.x -= 1f;
-            if (Keyboard.current.dKey.isPressed || Keyboard.current.rightArrowKey.isPressed)
-                keyboardInput.x += 1f;
-
-            if (keyboardInput.sqrMagnitude > 0.01f)
+            if (keyboard == null)
             {
-                currentInput = keyboardInput.normalized;
+                keyboard = Keyboard.current;
+                hasKeyboard = keyboard != null;
             }
+
+            if (hasKeyboard && keyboard != null)
+            {
+                if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed)
+                    targetInput.y += 1f;
+                if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed)
+                    targetInput.y -= 1f;
+                if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed)
+                    targetInput.x -= 1f;
+                if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed)
+                    targetInput.x += 1f;
+
+                if (targetInput.sqrMagnitude > 1f)
+                {
+                    targetInput.Normalize();
+                }
+            }
+        }
+
+        if (smoothInput)
+        {
+            currentInput = Vector2.SmoothDamp(currentInput, targetInput, ref inputVelocity, inputSmoothTime);
+        }
+        else
+        {
+            currentInput = targetInput;
         }
     }
 

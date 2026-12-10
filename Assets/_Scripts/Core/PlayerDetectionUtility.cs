@@ -1,4 +1,5 @@
 using UnityEngine;
+using Dreamteck.Forever;
 
 /// <summary>
 /// Centralized utility for detecting player collisions in obstacles
@@ -8,7 +9,12 @@ public static class PlayerDetectionUtility
 {
     // Cached player transform for performance
     private static Transform cachedPlayer;
-    private static bool hasSearchedForPlayer = false;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        ClearCache();
+    }
 
     /// <summary>
     /// Check if a collider belongs to the player
@@ -20,24 +26,27 @@ public static class PlayerDetectionUtility
 
         if (collider == null) return false;
 
-        // 1. Fast path: Direct tag check
-        if (collider.CompareTag("Player"))
+        // 1. Check cached player hierarchy first
+        if (cachedPlayer != null && (collider.transform == cachedPlayer || collider.transform.IsChildOf(cachedPlayer)))
         {
-            playerTransform = collider.transform;
-            CachePlayer(playerTransform);
+            playerTransform = cachedPlayer;
             return true;
         }
 
-        // 2. Check parent for Player tag (handles child colliders)
-        Transform parent = collider.transform.parent;
-        if (parent != null && parent.CompareTag("Player"))
+        // 2. Check collider and any ancestor for Player tag
+        Transform current = collider.transform;
+        while (current != null)
         {
-            playerTransform = parent;
-            CachePlayer(playerTransform);
-            return true;
+            if (current.CompareTag("Player"))
+            {
+                playerTransform = current;
+                CachePlayer(playerTransform);
+                return true;
+            }
+            current = current.parent;
         }
 
-        // 3. Check for Character component (most robust)
+        // 3. Check for player controller components in parent hierarchy
         Character character = collider.GetComponentInParent<Character>();
         if (character != null)
         {
@@ -46,28 +55,20 @@ public static class PlayerDetectionUtility
             return true;
         }
 
-        // 4. Fallback: Use cached player if nearby
-        if (cachedPlayer != null)
+        CoreMovementController coreMovement = collider.GetComponentInParent<CoreMovementController>();
+        if (coreMovement != null)
         {
-            float distance = Vector3.Distance(collider.transform.position, cachedPlayer.position);
-            if (distance < 15f) // Reasonable proximity check
-            {
-                playerTransform = cachedPlayer;
-                return true;
-            }
+            playerTransform = coreMovement.transform;
+            CachePlayer(playerTransform);
+            return true;
         }
 
-        // 5. Last resort: Search for player in scene (SLOW, only once)
-        if (!hasSearchedForPlayer)
+        ProjectedPlayer projectedPlayer = collider.GetComponentInParent<ProjectedPlayer>();
+        if (projectedPlayer != null)
         {
-            hasSearchedForPlayer = true;
-            Character foundCharacter = Object.FindFirstObjectByType<Character>();
-            if (foundCharacter != null)
-            {
-                cachedPlayer = foundCharacter.transform;
-                playerTransform = cachedPlayer;
-                return true;
-            }
+            playerTransform = projectedPlayer.transform;
+            CachePlayer(playerTransform);
+            return true;
         }
 
         return false;
@@ -81,7 +82,6 @@ public static class PlayerDetectionUtility
         if (player != null && cachedPlayer != player)
         {
             cachedPlayer = player;
-            hasSearchedForPlayer = true;
         }
     }
 
@@ -91,7 +91,6 @@ public static class PlayerDetectionUtility
     public static void ClearCache()
     {
         cachedPlayer = null;
-        hasSearchedForPlayer = false;
     }
 
     /// <summary>

@@ -6,7 +6,7 @@ using UnityEngine;
 public class RingObstacle : ObstacleBase
 {
     [Header("Ring Settings")]
-    [Tooltip("How accurate player needs to be (0-1, higher = more forgiving)")]
+    [Tooltip("How accurate player needs to be (0-1, higher = stricter / closer to center)")]
     [Range(0.1f, 1f)]
     public float accuracyThreshold = 0.7f;
 
@@ -20,6 +20,7 @@ public class RingObstacle : ObstacleBase
     private bool playerIsInsideRing = false;
     private Vector3 entryPosition;
     private bool hitBorder = false; // Track if player hit the ring border
+    private Collider triggerCollider;
 
     protected override void Awake()
     {
@@ -28,6 +29,20 @@ public class RingObstacle : ObstacleBase
         if (ringCenter == null)
         {
             ringCenter = transform;
+        }
+
+        triggerCollider = GetComponent<Collider>();
+        if (triggerCollider == null || !triggerCollider.isTrigger)
+        {
+            var colliders = GetComponentsInChildren<Collider>();
+            foreach (var col in colliders)
+            {
+                if (col.isTrigger)
+                {
+                    triggerCollider = col;
+                    break;
+                }
+            }
         }
     }
 
@@ -38,7 +53,8 @@ public class RingObstacle : ObstacleBase
     {
         if (hasBeenTriggered) return; // Already processed
 
-        Debug.Log($"[RingObstacle] ❌ BORDER HIT detected! Player hit the ring frame.");
+        if (enableDebugLogs)
+            Debug.Log($"[RingObstacle] ❌ BORDER HIT detected! Player hit the ring frame.");
 
         hitBorder = true;
         hasBeenTriggered = true;
@@ -59,7 +75,8 @@ public class RingObstacle : ObstacleBase
             {
                 playerIsInsideRing = true;
                 entryPosition = playerTransform.position;
-                Debug.Log($"[RingObstacle] Player ENTERED ring at {entryPosition}");
+                if (enableDebugLogs)
+                    Debug.Log($"[RingObstacle] Player ENTERED ring at {entryPosition}");
             }
         }
     }
@@ -73,7 +90,8 @@ public class RingObstacle : ObstacleBase
             {
                 playerIsInsideRing = true;
                 entryPosition = playerTransform.position;
-                Debug.LogWarning($"[RingObstacle] Entry position set via TriggerStay (missed Enter event)");
+                if (enableDebugLogs)
+                    Debug.LogWarning($"[RingObstacle] Entry position set via TriggerStay (missed Enter event)");
             }
         }
     }
@@ -83,7 +101,8 @@ public class RingObstacle : ObstacleBase
         if (PlayerDetectionUtility.IsPlayer(other, out Transform playerTransform))
         {
             Vector3 exitPosition = playerTransform.position;
-            Debug.Log($"[RingObstacle] Player EXITED ring at {exitPosition} (Inside={playerIsInsideRing}, Triggered={hasBeenTriggered}, HitBorder={hitBorder})");
+            if (enableDebugLogs)
+                Debug.Log($"[RingObstacle] Player EXITED ring at {exitPosition} (Inside={playerIsInsideRing}, Triggered={hasBeenTriggered}, HitBorder={hitBorder})");
 
             if (playerIsInsideRing && !hasBeenTriggered)
             {
@@ -92,7 +111,8 @@ public class RingObstacle : ObstacleBase
                 // Check if player hit the border
                 if (hitBorder)
                 {
-                    Debug.Log($"[RingObstacle] Border was hit - already failed, skipping accuracy check");
+                    if (enableDebugLogs)
+                        Debug.Log($"[RingObstacle] Border was hit - already failed, skipping accuracy check");
                     // Already called OnFail() in OnBorderHit
                 }
                 else
@@ -101,7 +121,7 @@ public class RingObstacle : ObstacleBase
                     CheckRingAccuracy(exitPosition);
                 }
             }
-            else if (!playerIsInsideRing)
+            else if (!playerIsInsideRing && enableDebugLogs)
             {
                 Debug.LogWarning($"[RingObstacle] Exit without proper entry detected!");
             }
@@ -118,30 +138,32 @@ public class RingObstacle : ObstacleBase
     /// </summary>
     private void CheckRingAccuracy(Vector3 exitPosition)
     {
-        Debug.Log($"[RingObstacle] === CheckRingAccuracy START ===");
-        Debug.Log($"[RingObstacle] Entry Position: {entryPosition}");
-        Debug.Log($"[RingObstacle] Exit Position: {exitPosition}");
-        Debug.Log($"[RingObstacle] Ring Center: {ringCenter.position}");
+        if (enableDebugLogs)
+        {
+            Debug.Log($"[RingObstacle] === CheckRingAccuracy START ===");
+            Debug.Log($"[RingObstacle] Entry Position: {entryPosition}");
+            Debug.Log($"[RingObstacle] Exit Position: {exitPosition}");
+            Debug.Log($"[RingObstacle] Ring Center: {ringCenter.position}");
+        }
 
         // Calculate how close to center the player flew
         Vector3 centerPoint = (entryPosition + exitPosition) / 2f;
         float distanceFromCenter = Vector3.Distance(centerPoint, ringCenter.position);
 
-        // Get actual collider radius instead of transform scale
-        var collider = GetComponent<Collider>();
+        // Use cached trigger collider radius
         float ringRadius = 5f; // Default fallback
 
-        if (collider is SphereCollider sphere)
+        if (triggerCollider is SphereCollider sphere)
         {
-            ringRadius = sphere.radius * Mathf.Max(transform.lossyScale.x, transform.lossyScale.y, transform.lossyScale.z);
+            ringRadius = sphere.radius * Mathf.Max(triggerCollider.transform.lossyScale.x, triggerCollider.transform.lossyScale.y, triggerCollider.transform.lossyScale.z);
         }
-        else if (collider is BoxCollider box)
+        else if (triggerCollider is BoxCollider box)
         {
-            ringRadius = Mathf.Max(box.size.x * transform.lossyScale.x, box.size.y * transform.lossyScale.y) / 2f;
+            ringRadius = Mathf.Max(box.size.x * triggerCollider.transform.lossyScale.x, box.size.y * triggerCollider.transform.lossyScale.y) / 2f;
         }
-        else if (collider is CapsuleCollider capsule)
+        else if (triggerCollider is CapsuleCollider capsule)
         {
-            ringRadius = capsule.radius * Mathf.Max(transform.lossyScale.x, transform.lossyScale.z);
+            ringRadius = capsule.radius * Mathf.Max(triggerCollider.transform.lossyScale.x, triggerCollider.transform.lossyScale.z);
         }
         else
         {
@@ -149,26 +171,32 @@ public class RingObstacle : ObstacleBase
             ringRadius = Mathf.Max(transform.lossyScale.x, transform.lossyScale.y) / 2f;
         }
 
-        float accuracyScore = 1f - Mathf.Clamp01(distanceFromCenter / ringRadius);
+        float accuracyScore = 1f - Mathf.Clamp01(distanceFromCenter / Mathf.Max(ringRadius, 0.001f));
 
-        Debug.Log($"[RingObstacle] Distance from center: {distanceFromCenter:F2}");
-        Debug.Log($"[RingObstacle] Ring radius: {ringRadius:F2}");
-        Debug.Log($"[RingObstacle] Accuracy score: {accuracyScore:F2}");
-        Debug.Log($"[RingObstacle] Threshold: {accuracyThreshold:F2}");
+        if (enableDebugLogs)
+        {
+            Debug.Log($"[RingObstacle] Distance from center: {distanceFromCenter:F2}");
+            Debug.Log($"[RingObstacle] Ring radius: {ringRadius:F2}");
+            Debug.Log($"[RingObstacle] Accuracy score: {accuracyScore:F2}");
+            Debug.Log($"[RingObstacle] Threshold: {accuracyThreshold:F2}");
+        }
 
         if (accuracyScore >= accuracyThreshold)
         {
-            Debug.Log($"[RingObstacle] ✓✓✓ SUCCESS! Calling OnSuccess() ✓✓✓");
+            if (enableDebugLogs)
+                Debug.Log($"[RingObstacle] ✓✓✓ SUCCESS! Calling OnSuccess() ✓✓✓");
             OnSuccess();
             PlaySuccessEffect();
         }
         else
         {
-            Debug.Log($"[RingObstacle] ✗✗✗ FAILED! Calling OnFail() ✗✗✗");
+            if (enableDebugLogs)
+                Debug.Log($"[RingObstacle] ✗✗✗ FAILED! Calling OnFail() ✗✗✗");
             OnFail();
         }
 
-        Debug.Log($"[RingObstacle] === CheckRingAccuracy END ===");
+        if (enableDebugLogs)
+            Debug.Log($"[RingObstacle] === CheckRingAccuracy END ===");
     }
 
     private void PlaySuccessEffect()
@@ -180,6 +208,7 @@ public class RingObstacle : ObstacleBase
 
         if (ringGlow != null)
         {
+            CancelInvoke(nameof(HideGlow));
             ringGlow.SetActive(true);
             // Optionally fade out the glow after a delay
             Invoke(nameof(HideGlow), 0.5f);
@@ -197,6 +226,7 @@ public class RingObstacle : ObstacleBase
     public override void ResetObstacle()
     {
         base.ResetObstacle();
+        CancelInvoke(nameof(HideGlow));
         playerIsInsideRing = false;
         entryPosition = Vector3.zero;
         hitBorder = false; // Reset border hit flag

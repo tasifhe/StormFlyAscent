@@ -33,13 +33,14 @@ public class CharacterAnimation : MonoBehaviour
 
     private void Update()
     {
-        if (animancer == null || playerTransform == null) return;
+        if (animancer == null || playerTransform == null || Time.deltaTime <= 0f) return;
 
         Vector3 currentPosition = playerTransform.localPosition;
-        float speed = Vector3.Distance(currentPosition, previousPosition) / Time.deltaTime;
+        float distanceThreshold = moveSpeedThreshold * Time.deltaTime;
+        bool isMovingFast = (currentPosition - previousPosition).sqrMagnitude > (distanceThreshold * distanceThreshold);
         previousPosition = currentPosition;
 
-        AnimationClip targetClip = speed > moveSpeedThreshold ? flappingClip : glideClip;
+        AnimationClip targetClip = isMovingFast ? flappingClip : glideClip;
 
         if (targetClip != null && targetClip != currentClip)
         {

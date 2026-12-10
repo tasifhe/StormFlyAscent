@@ -17,7 +17,7 @@ public class AudioManager : MonoBehaviour
     [Header("Settings")]
     [SerializeField] private float musicFadeDuration = 1.0f;
 
-    private float masterVolume = 1.0f;
+    private Coroutine activeFadeCoroutine;
 
     private void Awake()
     {
@@ -25,6 +25,7 @@ public class AudioManager : MonoBehaviour
         if (Instance == null)
         {
             Instance = this;
+            transform.SetParent(null);
             DontDestroyOnLoad(gameObject);
         }
         else
@@ -47,6 +48,10 @@ public class AudioManager : MonoBehaviour
             sfxSource.loop = false;
             sfxSource.playOnAwake = false;
         }
+
+        // Apply saved volume preferences on startup
+        musicSource.volume = PlayerPrefs.GetFloat("MusicVolume", 0.8f);
+        sfxSource.volume = PlayerPrefs.GetFloat("SFXVolume", 1f);
     }
 
     #region Music Control
@@ -54,7 +59,7 @@ public class AudioManager : MonoBehaviour
     /// <summary>
     /// Play background music with crossfade
     /// </summary>
-    public void PlayMusic(AudioClip musicClip, bool fade = true, bool loop = true)
+    public void PlayMusic(AudioClip musicClip, bool fade = true, bool loop = true, float customFadeDuration = -1f)
     {
         if (musicClip == null) return;
 
@@ -65,10 +70,21 @@ public class AudioManager : MonoBehaviour
 
         if (fade)
         {
-            StartCoroutine(FadeMusic(musicClip));
+            if (activeFadeCoroutine != null)
+                StopCoroutine(activeFadeCoroutine);
+            float duration = customFadeDuration > 0f ? customFadeDuration : musicFadeDuration;
+            activeFadeCoroutine = StartCoroutine(FadeMusic(musicClip, duration));
         }
         else
         {
+            if (activeFadeCoroutine != null)
+            {
+                StopCoroutine(activeFadeCoroutine);
+                activeFadeCoroutine = null;
+            }
+            musicSource.volume = SettingsManager.Instance != null
+                ? SettingsManager.Instance.GetMusicVolume()
+                : PlayerPrefs.GetFloat("MusicVolume", 0.8f);
             musicSource.clip = musicClip;
             musicSource.Play();
         }
@@ -81,24 +97,32 @@ public class AudioManager : MonoBehaviour
     {
         if (fade)
         {
-            StartCoroutine(FadeOutMusic());
+            if (activeFadeCoroutine != null)
+                StopCoroutine(activeFadeCoroutine);
+            activeFadeCoroutine = StartCoroutine(FadeOutMusic());
         }
         else
         {
+            if (activeFadeCoroutine != null)
+            {
+                StopCoroutine(activeFadeCoroutine);
+                activeFadeCoroutine = null;
+            }
             musicSource.Stop();
         }
     }
 
-    private IEnumerator FadeMusic(AudioClip newClip)
+    private IEnumerator FadeMusic(AudioClip newClip, float fadeDuration)
     {
         float startVolume = musicSource.volume;
+        float halfFade = Mathf.Max(fadeDuration * 0.5f, 0.01f);
         float elapsed = 0f;
 
         // Fade out
-        while (elapsed < musicFadeDuration / 2)
+        while (elapsed < halfFade)
         {
             elapsed += Time.unscaledDeltaTime;
-            musicSource.volume = Mathf.Lerp(startVolume, 0f, elapsed / (musicFadeDuration / 2));
+            musicSource.volume = Mathf.Lerp(startVolume, 0f, elapsed / halfFade);
             yield return null;
         }
 
@@ -108,32 +132,37 @@ public class AudioManager : MonoBehaviour
 
         // Fade in
         elapsed = 0f;
-        float targetVolume = SettingsManager.Instance != null ? SettingsManager.Instance.GetMusicVolume() : 1f;
+        float targetVolume = SettingsManager.Instance != null
+            ? SettingsManager.Instance.GetMusicVolume()
+            : PlayerPrefs.GetFloat("MusicVolume", 0.8f);
 
-        while (elapsed < musicFadeDuration / 2)
+        while (elapsed < halfFade)
         {
             elapsed += Time.unscaledDeltaTime;
-            musicSource.volume = Mathf.Lerp(0f, targetVolume, elapsed / (musicFadeDuration / 2));
+            musicSource.volume = Mathf.Lerp(0f, targetVolume, elapsed / halfFade);
             yield return null;
         }
 
         musicSource.volume = targetVolume;
+        activeFadeCoroutine = null;
     }
 
     private IEnumerator FadeOutMusic()
     {
         float startVolume = musicSource.volume;
+        float fadeDur = Mathf.Max(musicFadeDuration, 0.01f);
         float elapsed = 0f;
 
-        while (elapsed < musicFadeDuration)
+        while (elapsed < fadeDur)
         {
             elapsed += Time.unscaledDeltaTime;
-            musicSource.volume = Mathf.Lerp(startVolume, 0f, elapsed / musicFadeDuration);
+            musicSource.volume = Mathf.Lerp(startVolume, 0f, elapsed / fadeDur);
             yield return null;
         }
 
         musicSource.Stop();
         musicSource.volume = startVolume; // Reset for next play
+        activeFadeCoroutine = null;
     }
 
     #endregion
@@ -155,15 +184,12 @@ public class AudioManager : MonoBehaviour
     {
         if (clip != null && sfxSource != null)
         {
-            // Reset pitch to normal before playing
-            sfxSource.pitch = 1f;
-
-            if (pitchVariance > 0)
-            {
-                sfxSource.pitch = 1f + Random.Range(-pitchVariance, pitchVariance);
-            }
+            sfxSource.pitch = pitchVariance > 0f
+                ? 1f + Random.Range(-pitchVariance, pitchVariance)
+                : 1f;
 
             sfxSource.PlayOneShot(clip, volumeScale);
+            sfxSource.pitch = 1f;
         }
     }
 

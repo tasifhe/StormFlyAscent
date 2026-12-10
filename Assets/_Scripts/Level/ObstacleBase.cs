@@ -22,6 +22,9 @@ public abstract class ObstacleBase : MonoBehaviour
     [SerializeField] protected AudioClip successSound;
     [SerializeField] protected AudioClip failSound;
 
+    [Header("Debug")]
+    [SerializeField] protected bool enableDebugLogs = false;
+
     protected bool hasBeenTriggered = false;
     protected Renderer obstacleRenderer;
 
@@ -40,7 +43,10 @@ public abstract class ObstacleBase : MonoBehaviour
             if (col.isTrigger) triggerCount++;
         }
 
-        Debug.Log($"[ObstacleBase] {gameObject.name} initialized - Triggers: {triggerCount}, ObstacleManager: {ObstacleManager.Instance != null}");
+        if (enableDebugLogs)
+        {
+            Debug.Log($"[ObstacleBase] {gameObject.name} initialized - Triggers: {triggerCount}, ObstacleManager: {ObstacleManager.Instance != null}");
+        }
 
         if (triggerCount == 0)
         {
@@ -63,7 +69,10 @@ public abstract class ObstacleBase : MonoBehaviour
         // Use centralized player detection utility
         if (PlayerDetectionUtility.IsPlayer(other, out Transform playerTransform))
         {
-            Debug.Log($"[ObstacleBase] Detected player collision: {playerTransform.name}");
+            if (enableDebugLogs)
+            {
+                Debug.Log($"[ObstacleBase] Detected player collision: {playerTransform.name}");
+            }
             hasBeenTriggered = true;
             HandlePlayerInteraction(playerTransform.gameObject);
         }
@@ -79,22 +88,25 @@ public abstract class ObstacleBase : MonoBehaviour
     /// </summary>
     protected virtual void OnSuccess()
     {
-        Debug.Log($"[ObstacleBase] ✓ OnSuccess() called for {gameObject.name}");
+        if (enableDebugLogs)
+        {
+            Debug.Log($"[ObstacleBase] ✓ OnSuccess() called for {gameObject.name}");
+        }
 
         if (successMaterial != null && obstacleRenderer != null)
         {
-            obstacleRenderer.material = successMaterial;
+            obstacleRenderer.sharedMaterial = successMaterial;
         }
 
-        if (successSound != null)
-        {
-            AudioSource.PlayClipAtPoint(successSound, transform.position);
-        }
+        PlayObstacleSound(successSound);
 
         // Notify scoring system
         if (ObstacleManager.Instance != null)
         {
-            Debug.Log($"[ObstacleBase] Notifying ObstacleManager about success (+{pointValue} points)");
+            if (enableDebugLogs)
+            {
+                Debug.Log($"[ObstacleBase] Notifying ObstacleManager about success (+{pointValue} points)");
+            }
             ObstacleManager.Instance.OnObstaclePassed(this, true);
         }
         else
@@ -108,7 +120,10 @@ public abstract class ObstacleBase : MonoBehaviour
     /// </summary>
     protected virtual void OnFail()
     {
-        Debug.Log($"[ObstacleBase] ✗ OnFail() called for {gameObject.name}");
+        if (enableDebugLogs)
+        {
+            Debug.Log($"[ObstacleBase] ✗ OnFail() called for {gameObject.name}");
+        }
 
         // **TRIGGER IMPACT FEEDBACK** - Camera shake, haptics, visual effects
         if (ImpactFeedbackManager.Instance != null)
@@ -118,18 +133,29 @@ public abstract class ObstacleBase : MonoBehaviour
 
         if (failMaterial != null && obstacleRenderer != null)
         {
-            obstacleRenderer.material = failMaterial;
+            obstacleRenderer.sharedMaterial = failMaterial;
         }
 
-        if (failSound != null)
-        {
-            AudioSource.PlayClipAtPoint(failSound, transform.position);
-        }
+        PlayObstacleSound(failSound);
 
         // Notify scoring system
         if (ObstacleManager.Instance != null)
         {
             ObstacleManager.Instance.OnObstaclePassed(this, false);
+        }
+    }
+
+    protected void PlayObstacleSound(AudioClip clip)
+    {
+        if (clip == null) return;
+
+        if (AudioManager.Instance != null)
+        {
+            AudioManager.Instance.PlaySFX(clip);
+        }
+        else
+        {
+            AudioSource.PlayClipAtPoint(clip, transform.position);
         }
     }
 
@@ -142,7 +168,7 @@ public abstract class ObstacleBase : MonoBehaviour
 
         if (normalMaterial != null && obstacleRenderer != null)
         {
-            obstacleRenderer.material = normalMaterial;
+            obstacleRenderer.sharedMaterial = normalMaterial;
         }
     }
 }

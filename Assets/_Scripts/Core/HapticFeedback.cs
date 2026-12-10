@@ -87,29 +87,50 @@ public class HapticFeedback : MonoBehaviour
         if (!enableVibration) return;
 
 #if UNITY_ANDROID || UNITY_IOS
-        Handheld.Vibrate();
-        Invoke(nameof(DelayedVibrate), 0.1f);
+        StartCoroutine(DoubleVibrateCoroutine());
 #endif
     }
 
-    private void DelayedVibrate()
+    private System.Collections.IEnumerator DoubleVibrateCoroutine()
     {
-#if UNITY_ANDROID || UNITY_IOS
+        TriggerDeviceVibrate(LIGHT_VIBRATION);
+        yield return new WaitForSecondsRealtime(0.1f);
+        TriggerDeviceVibrate(LIGHT_VIBRATION);
+    }
+
+    private void TriggerDeviceVibrate(long milliseconds)
+    {
+#if UNITY_ANDROID && !UNITY_EDITOR
+        AndroidVibrate(milliseconds);
+#elif UNITY_IOS && !UNITY_EDITOR
         Handheld.Vibrate();
 #endif
     }
 
     /// <summary>
-    /// Android-specific vibration with duration control
+    /// Android-specific vibration with duration control (API 26+ VibrationEffect with legacy fallback)
     /// </summary>
     private void AndroidVibrate(long milliseconds)
     {
 #if UNITY_ANDROID && !UNITY_EDITOR
         using (AndroidJavaClass unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+        using (AndroidJavaObject currentActivity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
+        using (AndroidJavaObject vibrator = currentActivity.Call<AndroidJavaObject>("getSystemService", "vibrator"))
         {
-            using (AndroidJavaObject currentActivity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
+            if (vibrator == null) return;
+
+            using (AndroidJavaClass buildVersion = new AndroidJavaClass("android.os.Build$VERSION"))
             {
-                using (AndroidJavaObject vibrator = currentActivity.Call<AndroidJavaObject>("getSystemService", "vibrator"))
+                int sdkInt = buildVersion.GetStatic<int>("SDK_INT");
+                if (sdkInt >= 26)
+                {
+                    using (AndroidJavaClass vibrationEffectClass = new AndroidJavaClass("android.os.VibrationEffect"))
+                    using (AndroidJavaObject effect = vibrationEffectClass.CallStatic<AndroidJavaObject>("createOneShot", milliseconds, -1))
+                    {
+                        vibrator.Call("vibrate", effect);
+                    }
+                }
+                else
                 {
                     vibrator.Call("vibrate", milliseconds);
                 }

@@ -12,14 +12,14 @@ public class RingBorderCollider : MonoBehaviour
     [SerializeField] private RingObstacle parentRing;
 
     [Header("Layer Setup")]
-    [Tooltip("Expected layer name for obstacle detection (e.g., 'obstacle')")]
-    [SerializeField] private string expectedLayerName = "obstacle";
+    [Tooltip("Expected layer name for obstacle detection (e.g., 'Obstacle')")]
+    [SerializeField] private string expectedLayerName = "Obstacle";
 
     [Tooltip("Validate that this object is on the correct layer")]
     [SerializeField] private bool validateLayer = true;
 
     [Header("Debug")]
-    [SerializeField] private bool showDebugLogs = true;
+    [SerializeField] private bool showDebugLogs = false;
 
     private int obstacleLayer = -1;
 
@@ -85,17 +85,6 @@ public class RingBorderCollider : MonoBehaviour
 
     private void OnCollisionEnter(Collision collision)
     {
-        // Layer-based validation (extra safety check)
-        if (obstacleLayer != -1 && collision.gameObject.layer != obstacleLayer)
-        {
-            // Collision is not on the obstacle layer - might be environment or other objects
-            if (showDebugLogs)
-            {
-                Debug.Log($"[RingBorderCollider] Collision with {collision.gameObject.name} on layer '{LayerMask.LayerToName(collision.gameObject.layer)}' - ignoring (not obstacle layer)");
-            }
-            return;
-        }
-
         // Check if it's the player
         if (PlayerDetectionUtility.IsPlayer(collision.collider, out Transform playerTransform))
         {

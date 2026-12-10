@@ -25,7 +25,12 @@ public class ImpactFeedbackManager : MonoBehaviour
     [SerializeField] private float timeSlowAmount = 0.3f;
     [SerializeField] private float timeSlowDuration = 0.15f;
 
+    public bool EnableChromaticAberration => enableChromaticAberration;
+
     private AudioSource audioSource;
+    private Coroutine timeFreezeCoroutine;
+    private bool isTimeFrozen = false;
+    private float preFreezeTimeScale = 1f;
 
     [System.Serializable]
     public class ImpactSettings
@@ -89,8 +94,6 @@ public class ImpactFeedbackManager : MonoBehaviour
     {
         if (settings == null) return;
 
-        Debug.Log($"[ImpactFeedback] Triggering impact at {position}");
-
         // Camera Shake
         if (CameraShake.Instance != null)
         {
@@ -108,17 +111,35 @@ public class ImpactFeedbackManager : MonoBehaviour
                 HapticFeedback.Instance.VibrateLight();
         }
 
-        // Audio
-        if (settings.impactSound != null && audioSource != null)
+        // Audio - route through AudioManager so SFX volume setting applies
+        if (settings.impactSound != null)
         {
-            audioSource.PlayOneShot(settings.impactSound);
+            if (AudioManager.Instance != null)
+            {
+                AudioManager.Instance.PlaySFX(settings.impactSound);
+            }
+            else if (audioSource != null)
+            {
+                audioSource.PlayOneShot(settings.impactSound);
+            }
         }
 
-        // Visual Effects
+        // Visual Effects (use ObjectPool if available)
         if (impactParticlePrefab != null)
         {
-            GameObject particles = Instantiate(impactParticlePrefab, position, Quaternion.identity);
-            Destroy(particles, 2f);
+            if (ObjectPool.Instance != null)
+            {
+                GameObject particles = ObjectPool.Instance.Get(impactParticlePrefab, position, Quaternion.identity);
+                if (particles != null)
+                {
+                    ObjectPool.Instance.ReturnAfterDelay(particles, 2f);
+                }
+            }
+            else
+            {
+                GameObject particles = Instantiate(impactParticlePrefab, position, Quaternion.identity);
+                Destroy(particles, 2f);
+            }
         }
 
         // Screen Flash
@@ -127,10 +148,14 @@ public class ImpactFeedbackManager : MonoBehaviour
             StartCoroutine(ScreenFlashEffect());
         }
 
-        // Time Freeze
-        if (settings.enableTimeFreeze)
+        // Time Freeze (skip if already paused/game over)
+        if (settings.enableTimeFreeze && Time.timeScale > 0f)
         {
-            StartCoroutine(TimeFreezeEffect());
+            if (timeFreezeCoroutine != null)
+            {
+                StopCoroutine(timeFreezeCoroutine);
+            }
+            timeFreezeCoroutine = StartCoroutine(TimeFreezeEffect());
         }
     }
 
@@ -157,13 +182,23 @@ public class ImpactFeedbackManager : MonoBehaviour
 
     private IEnumerator TimeFreezeEffect()
     {
-        // Slow down time briefly for dramatic effect
-        float originalTimeScale = Time.timeScale;
+        if (!isTimeFrozen)
+        {
+            preFreezeTimeScale = Time.timeScale;
+            isTimeFrozen = true;
+        }
+
         Time.timeScale = timeSlowAmount;
 
         yield return new WaitForSecondsRealtime(timeSlowDuration);
 
-        // Resume normal time
-        Time.timeScale = originalTimeScale;
+        // Only restore if game was not paused or ended during the freeze window
+        if (Time.timeScale > 0f && (ObstacleManager.Instance == null || !ObstacleManager.Instance.IsGameOver))
+        {
+            Time.timeScale = preFreezeTimeScale;
+        }
+
+        isTimeFrozen = false;
+        timeFreezeCoroutine = null;
     }
 }

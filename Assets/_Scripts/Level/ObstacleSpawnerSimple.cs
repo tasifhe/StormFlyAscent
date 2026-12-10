@@ -77,18 +77,7 @@ public class ObstacleSpawnerSimple : MonoBehaviour
     private void Start()
     {
         CalculateTotalWeight();
-        
-        // Create parent if needed
-        if (obstaclesParent == null)
-        {
-            GameObject parent = GameObject.Find("Obstacles");
-            if (parent == null)
-            {
-                parent = new GameObject("Obstacles");
-            }
-            obstaclesParent = parent.transform;
-        }
-        
+
         Debug.Log($"[ObstacleSpawnerSimple] Initialized. Total weight: {totalWeight}, Configs: {obstacleConfigs?.Length ?? 0}");
     }
     
@@ -172,6 +161,9 @@ public class ObstacleSpawnerSimple : MonoBehaviour
     
     private void SpawnObstaclesOnSegment(LevelSegment segment)
     {
+        // Prune destroyed references from recycled segments
+        spawnedObstacles.RemoveAll(item => item == null);
+
         int obstacleCount = Random.Range(minObstaclesPerSegment, maxObstaclesPerSegment + 1);
         
         if (scaleDifficulty)
@@ -216,9 +208,10 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         spawnPosition += sample.right * lateralOffset;
         spawnPosition += sample.up * verticalOffset;
         
-        // Create obstacle
+        // Parent to the segment so obstacles are cleaned up automatically when the segment recycles
+        Transform parent = segment != null ? segment.transform : obstaclesParent;
         Quaternion rotation = Quaternion.LookRotation(sample.forward, sample.up);
-        GameObject obstacle = Instantiate(config.prefab, spawnPosition, rotation, obstaclesParent);
+        GameObject obstacle = Instantiate(config.prefab, spawnPosition, rotation, parent);
         spawnedObstacles.Add(obstacle);
         
         Debug.Log($"[ObstacleSpawnerSimple] Spawned {config.prefab.name} at {spawnPosition}");
@@ -272,5 +265,9 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         
         movement.moveDistance = Random.Range(2f, 5f);
         movement.moveSpeed = Random.Range(1f, 3f);
+        
+        // CRITICAL: Refresh start position after spawner has positioned the obstacle
+        // This fixes jittery movement caused by caching position before spawn
+        movement.RefreshStartPosition();
     }
 }
