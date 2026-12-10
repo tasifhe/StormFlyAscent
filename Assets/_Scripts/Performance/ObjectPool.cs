@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using System.Collections.Generic;
 
 /// <summary>
@@ -38,10 +39,47 @@ public class ObjectPool : MonoBehaviour
                 poolParent = new GameObject("PooledObjects").transform;
                 poolParent.SetParent(transform);
             }
+
+            SceneManager.sceneUnloaded -= OnSceneUnloaded;
+            SceneManager.sceneUnloaded += OnSceneUnloaded;
         }
         else
         {
             Destroy(gameObject);
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (Instance == this)
+        {
+            SceneManager.sceneUnloaded -= OnSceneUnloaded;
+            Instance = null;
+        }
+    }
+
+    private void OnSceneUnloaded(Scene scene)
+    {
+        var staleActive = new List<GameObject>();
+        foreach (var kvp in activeLookup)
+        {
+            if (kvp.Key == null)
+                staleActive.Add(kvp.Key);
+        }
+        foreach (var key in staleActive)
+        {
+            activeLookup.Remove(key);
+        }
+
+        foreach (var kvp in pools)
+        {
+            int count = kvp.Value.Count;
+            for (int i = 0; i < count; i++)
+            {
+                GameObject item = kvp.Value.Dequeue();
+                if (item != null)
+                    kvp.Value.Enqueue(item);
+            }
         }
     }
     
@@ -162,10 +200,7 @@ public class ObjectPool : MonoBehaviour
     public void Return(GameObject obj)
     {
         if (obj == null)
-        {
-            Debug.LogWarning("[ObjectPool] Attempting to return null object!");
             return;
-        }
         
         // Check if object is from pool
         if (!activeLookup.ContainsKey(obj))
@@ -197,6 +232,7 @@ public class ObjectPool : MonoBehaviour
     private System.Collections.IEnumerator ReturnAfterDelayCoroutine(GameObject obj, float delay)
     {
         yield return new WaitForSeconds(delay);
+        if (obj == null) yield break;
         Return(obj);
     }
     

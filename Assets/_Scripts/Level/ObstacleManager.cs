@@ -17,6 +17,7 @@ public class ObstacleManager : MonoBehaviour
     [Header("Events")]
     public System.Action<int> OnScoreChanged;
     public System.Action<ObstacleBase, bool> OnObstacleInteraction;
+    public System.Action<ObstacleBase, int> OnPerfectPass;
     public System.Action OnGameOver;
 
     [Header("Combo System")]
@@ -36,11 +37,16 @@ public class ObstacleManager : MonoBehaviour
     [Tooltip("Enable game over system")]
     public bool useGameOverSystem = true;
 
-    [Header("Rewards")]
+    [Header("Rewards & Debug")]
     [Tooltip("Coins awarded per successful obstacle pass")]
     [SerializeField] private int coinsPerObstacle = 1;
+    [SerializeField] private bool enableDebugLogs = false;
 
     public bool IsGameOver { get; private set; }
+    public int ConsecutiveSuccesses => consecutiveSuccesses;
+    public int RemainingLives => Mathf.Max(0, maxFailures - failedPasses);
+    public int MaxFailures => maxFailures;
+    public int SessionCoinsEarned { get; private set; }
 
     private int consecutiveSuccesses = 0;
     private float currentComboMultiplier = 1f;
@@ -84,11 +90,19 @@ public class ObstacleManager : MonoBehaviour
     /// </summary>
     public void OnObstaclePassed(ObstacleBase obstacle, bool success)
     {
+        OnObstaclePassed(obstacle, success, false);
+    }
+
+    /// <summary>
+    /// Called when player passes through an obstacle with optional center-perfect bonus
+    /// </summary>
+    public void OnObstaclePassed(ObstacleBase obstacle, bool success, bool isPerfect)
+    {
         totalObstaclesPassed++;
 
         if (success)
         {
-            HandleSuccess(obstacle);
+            HandleSuccess(obstacle, isPerfect);
         }
         else
         {
@@ -99,7 +113,7 @@ public class ObstacleManager : MonoBehaviour
         OnObstacleInteraction?.Invoke(obstacle, success);
     }
 
-    private void HandleSuccess(ObstacleBase obstacle)
+    private void HandleSuccess(ObstacleBase obstacle, bool isPerfect)
     {
         successfulPasses++;
         consecutiveSuccesses++;
@@ -113,18 +127,27 @@ public class ObstacleManager : MonoBehaviour
             );
         }
 
-        // Calculate score with multiplier
-        int basePoints = obstacle.pointValue;
-        int earnedPoints = Mathf.RoundToInt(basePoints * currentComboMultiplier);
+        // Calculate score with multiplier (+50% for center-perfect)
+        int basePoints = obstacle != null ? obstacle.pointValue : 10;
+        float perfectBonus = isPerfect ? 1.5f : 1f;
+        int earnedPoints = Mathf.RoundToInt(basePoints * currentComboMultiplier * perfectBonus);
 
         AddScore(earnedPoints);
 
-        if (coinsPerObstacle > 0)
+        int coinsAwarded = coinsPerObstacle + (isPerfect ? 1 : 0);
+        if (coinsAwarded > 0)
         {
-            CustomizationManager.AddCoins(coinsPerObstacle);
+            SessionCoinsEarned += coinsAwarded;
+            CustomizationManager.AddCoins(coinsAwarded);
         }
 
-        Debug.Log($"✓ Obstacle passed! +{earnedPoints} points (x{currentComboMultiplier:F1} combo)");
+        if (isPerfect)
+        {
+            OnPerfectPass?.Invoke(obstacle, earnedPoints);
+        }
+
+        if (enableDebugLogs)
+            Debug.Log($"✓ Obstacle passed! +{earnedPoints} pts (x{currentComboMultiplier:F1} combo, perfect={isPerfect})");
     }
 
     private void HandleFailure(ObstacleBase obstacle)
@@ -133,7 +156,8 @@ public class ObstacleManager : MonoBehaviour
         consecutiveSuccesses = 0;
         currentComboMultiplier = 1f;
 
-        Debug.Log($"✗ Obstacle missed! ({failedPasses}/{maxFailures} failures)");
+        if (enableDebugLogs)
+            Debug.Log($"✗ Obstacle missed! ({failedPasses}/{maxFailures} failures)");
 
         // Check for game over
         if (useGameOverSystem && failedPasses >= maxFailures)
@@ -239,6 +263,7 @@ public class ObstacleManager : MonoBehaviour
         currentScore = 0;
         consecutiveSuccesses = 0;
         currentComboMultiplier = 1f;
+        SessionCoinsEarned = 0;
 
         OnScoreChanged?.Invoke(currentScore);
     }

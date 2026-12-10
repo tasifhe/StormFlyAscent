@@ -188,5 +188,52 @@ namespace StormFlyAscent.Tests.EditMode
             Assert.IsNotNull(replacement);
             Assert.IsTrue(replacement.activeSelf);
         }
+
+        [Test]
+        public void ObstacleSpawnerSimple_ReachableOffsetClampsStepAndBounds()
+        {
+            Vector2 lateralRange = new Vector2(-3.5f, 3.5f);
+            Vector2 verticalRange = new Vector2(-0.5f, 5.5f);
+
+            // Large upward/rightward jump from (0, 2.5) must clamp to max step delta
+            Vector2 stepped = ObstacleSpawnerSimple.ClampReachableOffset(
+                new Vector2(0f, 2.5f),
+                new Vector2(20f, 20f),
+                lateralRange,
+                verticalRange,
+                4.5f,
+                3.0f
+            );
+            Assert.LessOrEqual(stepped.x, 3.5f);
+            Assert.LessOrEqual(stepped.y, 5.5f);
+            Assert.AreEqual(3.5f, stepped.x, 0.001f);
+            Assert.AreEqual(5.5f, stepped.y, 0.001f);
+
+            // Step smaller than bounds must clamp exactly to maxStep from previous
+            Vector2 stepLimited = ObstacleSpawnerSimple.ClampReachableOffset(
+                new Vector2(-2f, 1f),
+                new Vector2(3f, 5f),
+                lateralRange,
+                verticalRange,
+                2.0f,
+                1.5f
+            );
+            Assert.AreEqual(0f, stepLimited.x, 0.001f);
+            Assert.AreEqual(2.5f, stepLimited.y, 0.001f);
+        }
+
+        [Test]
+        public void ObjectPool_ReturnNullAndDestroyedObjectDoesNotThrow()
+        {
+            ObjectPool pool = Track(new GameObject("SafePool")).AddComponent<ObjectPool>();
+            Assert.DoesNotThrow(() => pool.Return(null));
+
+            GameObject prefab = Track(new GameObject("TempPrefab"));
+            prefab.SetActive(false);
+            GameObject instance = pool.Get(prefab);
+            Object.DestroyImmediate(instance);
+
+            Assert.DoesNotThrow(() => pool.Return(instance));
+        }
     }
 }

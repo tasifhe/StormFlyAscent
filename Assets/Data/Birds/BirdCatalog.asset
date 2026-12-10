@@ -1,0 +1,113 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f98cafbd4843061488b8b57b4dd2782a, type: 3}
+  m_Name: BirdCatalog
+  m_EditorClassIdentifier: Assembly-CSharp::BirdCatalog
+  birds:
+  - skinName: Storm Eagle
+    shortName: EAGLE
+    description: Master of the Golden Vortex. Balanced speed & storm poise.
+    previewImage: {fileID: 21300000, guid: a20daa077954bc1479c45eb829a77fbd, type: 3}
+    birdPrefab: {fileID: 5374833090116323751, guid: ad3baaa2ca403794db86e1b8329f5b55, type: 3}
+    flappingClip: {fileID: 7400000, guid: b6a4dfede91f18a4a9e29a4c64faa5e2, type: 3}
+    glideClip: {fileID: 7400000, guid: 66d3f9bf24f712b41a198b77631755bd, type: 3}
+    cost: 0
+    isUnlocked: 1
+    accentColor: {r: 1, g: 0.82, b: 0.28, a: 1}
+    speedStat: 0.75
+    agilityStat: 0.75
+    stabilityStat: 0.8
+    modelScale: 2.36
+  - skinName: Sky Pigeon
+    shortName: PIGEON
+    description: Nimble city flyer with crisp cornering through tight rings.
+    previewImage: {fileID: 21300000, guid: 6ff2f38718e779641b006ee6f02df334, type: 3}
+    birdPrefab: {fileID: 194252, guid: 04da0ec322dd17e4ab2182b90eea4b79, type: 3}
+    flappingClip: {fileID: 7400000, guid: 2889c755e28929a429ae7e8c8599a3b6, type: 3}
+    glideClip: {fileID: 7400000, guid: d9375eae27d293b459f25069ceb69352, type: 3}
+    cost: 15
+    isUnlocked: 0
+    accentColor: {r: 0.45, g: 0.82, b: 1, a: 1}
+    speedStat: 0.65
+    agilityStat: 0.85
+    stabilityStat: 0.75
+    modelScale: 6.5
+  - skinName: Shadow Crow
+    shortName: CROW
+    description: Swift midnight striker that cuts cleanly through crosswinds.
+    previewImage: {fileID: 21300000, guid: b5c2cd8176bd06a4cbff7ebfd64618ad, type: 3}
+    birdPrefab: {fileID: 163500, guid: e43a6779af207c94197538b8a544e7b8, type: 3}
+    flappingClip: {fileID: 7400000, guid: 62d09b98fd35276439cdf818627f0294, type: 3}
+    glideClip: {fileID: 7400000, guid: 10edbd5c8a6d2d74f9bfe1997f27ea83, type: 3}
+    cost: 30
+    isUnlocked: 0
+    accentColor: {r: 0.55, g: 0.62, b: 1, a: 1}
+    speedStat: 0.8
+    agilityStat: 0.85
+    stabilityStat: 0.65
+    modelScale: 4.2
+  - skinName: Gale Seagull
+    shortName: SEAGULL
+    description: Steady coastal glider built for effortless high-altitude runs.
+    previewImage: {fileID: 21300000, guid: e9ebc2e88c1836f42bbd4257ecfdf8a4, type: 3}
+    birdPrefab: {fileID: 152858, guid: c2e9cd158e5154e4180c8bb134afd544, type: 3}
+    flappingClip: {fileID: 7400000, guid: e70982af555c58d4d9f16e40d58d1d55, type: 3}
+    glideClip: {fileID: 7400000, guid: 321d8e8cb432f1f4aba366d2af211241, type: 3}
+    cost: 50
+    isUnlocked: 0
+    accentColor: {r: 0.35, g: 0.92, b: 0.95, a: 1}
+    speedStat: 0.75
+    agilityStat: 0.7
+    stabilityStat: 0.9
+    modelScale: 5.2
+  - skinName: Spark Sparrow
+    shortName: SPARROW
+    description: Hyper-agile darting ace tuned for sharp slalom chains.
+    previewImage: {fileID: 21300000, guid: 770f7a526050fde4b8bba7866448d498, type: 3}
+    birdPrefab: {fileID: 197728, guid: 7b9815deaca329649b76d54e7d00c9a5, type: 3}
+    flappingClip: {fileID: 7400000, guid: f951c5555f3e9b0499daac828fa7af5b, type: 3}
+    glideClip: {fileID: 7400000, guid: 353dd699993aadc4a9a3fd8168043afe, type: 3}
+    cost: 75
+    isUnlocked: 0
+    accentColor: {r: 1, g: 0.68, b: 0.3, a: 1}
+    speedStat: 0.9
+    agilityStat: 0.95
+    stabilityStat: 0.55
+    modelScale: 8.8
+  - skinName: Cloud Duck
+    shortName: DUCK
+    description: Rock-solid storm cruiser with unbeatable stability.
+    previewImage: {fileID: 21300000, guid: 50d906653cfcf304fbf73d48955d67ed, type: 3}
+    birdPrefab: {fileID: 126542, guid: 02dbfc3aff8af6043900ffbe96fd719e, type: 3}
+    flappingClip: {fileID: 7400000, guid: 91b0d8f5e7724204e847be8e451f84ff, type: 3}
+    glideClip: {fileID: 7400000, guid: 060446d75c29f2c42b6977f904ec174f, type: 3}
+    cost: 100
+    isUnlocked: 0
+    accentColor: {r: 0.35, g: 0.92, b: 0.65, a: 1}
+    speedStat: 0.7
+    agilityStat: 0.65
+    stabilityStat: 0.95
+    modelScale: 6.6
+  - skinName: Night Owl
+    shortName: OWL
+    description: Apex tempest sovereign blending elite speed and control.
+    previewImage: {fileID: 21300000, guid: 7d930b289281e3c4d92bf235834c1c55, type: 3}
+    birdPrefab: {fileID: 6085714004380108225, guid: 02d3279f912c3b0449cb75dc7c4c4e0a, type: 3}
+    flappingClip: {fileID: 7400000, guid: 97c8683e4ccc18b4aab3c3a7d3b26c25, type: 3}
+    glideClip: {fileID: 7400000, guid: b08f3e1f3409cc941a694ea463d24971, type: 3}
+    cost: 150
+    isUnlocked: 0
+    accentColor: {r: 1, g: 0.74, b: 0.25, a: 1}
+    speedStat: 0.95
+    agilityStat: 0.85
+    stabilityStat: 0.9
+    modelScale: 3.1

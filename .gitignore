@@ -73,3 +73,7 @@ crashlytics-build.properties
 # Temporary auto-generated Android Assets
 /[Aa]ssets/[Ss]treamingAssets/aa.meta
 /[Aa]ssets/[Ss]treamingAssets/aa/*
+
+# Oversized third-party demo scenes (>100 MB GitHub limit)
+**/NHP_ThreeBiomes.unity
+**/NHP_ThreeBiomes.unity.meta

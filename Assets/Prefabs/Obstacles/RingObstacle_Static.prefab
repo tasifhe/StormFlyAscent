@@ -168,12 +168,14 @@ MonoBehaviour:
   normalMaterial: {fileID: 2100000, guid: 552e364db6f489f41bbd820cdf96f3cc, type: 2}
   successMaterial: {fileID: 2100000, guid: 06f0775a43f98ea44ae1e9c1edeb235a, type: 2}
   failMaterial: {fileID: 2100000, guid: 655e867d1513ff64a9084ad027bdf6bd, type: 2}
-  successSound: {fileID: 8300000, guid: ffb159a21c8a04135a5616979c828fab, type: 3}
+  successSound: {fileID: 8300000, guid: 87b9e4f9502f60c4b8b287d0cefd00bd, type: 3}
   failSound: {fileID: 8300000, guid: 4b4dd7245f6104c8c8eb07ccf6b386ed, type: 3}
   enableDebugLogs: 0
   accuracyThreshold: 0.4
+  perfectThreshold: 0.85
   ringCenter: {fileID: 8412039787780105560}
   successParticles: {fileID: 5083916870580886258}
+  successVfxPrefab: {fileID: 134696, guid: b7e5be8cde65c7c42915ee6e2273d19b, type: 3}
   ringGlow: {fileID: 0}
 --- !u!114 &5392812719668587868
 MonoBehaviour:

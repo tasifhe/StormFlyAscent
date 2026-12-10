@@ -13,6 +13,7 @@ public class AudioManager : MonoBehaviour
     [Header("Audio Sources")]
     [SerializeField] private AudioSource musicSource;
     [SerializeField] private AudioSource sfxSource;
+    private AudioSource pitchedSfxSource;
 
     [Header("Settings")]
     [SerializeField] private float musicFadeDuration = 1.0f;
@@ -52,6 +53,11 @@ public class AudioManager : MonoBehaviour
         // Apply saved volume preferences on startup
         musicSource.volume = PlayerPrefs.GetFloat("MusicVolume", 0.8f);
         sfxSource.volume = PlayerPrefs.GetFloat("SFXVolume", 1f);
+
+        pitchedSfxSource = gameObject.AddComponent<AudioSource>();
+        pitchedSfxSource.loop = false;
+        pitchedSfxSource.playOnAwake = false;
+        pitchedSfxSource.volume = sfxSource.volume;
     }
 
     #region Music Control
@@ -194,14 +200,26 @@ public class AudioManager : MonoBehaviour
     }
 
     /// <summary>
+    /// Play a one-shot SFX on a dedicated pitched source (preserves pitch across multiple overlapping chimes).
+    /// </summary>
+    public void PlaySFXPitched(AudioClip clip, float pitch, float volumeScale = 1.0f)
+    {
+        if (clip == null) return;
+        AudioSource target = pitchedSfxSource != null ? pitchedSfxSource : sfxSource;
+        if (target == null) return;
+        target.pitch = Mathf.Clamp(pitch, 0.5f, 2f);
+        target.PlayOneShot(clip, volumeScale);
+    }
+
+    /// <summary>
     /// Stop all SFX
     /// </summary>
     public void StopAllSFX()
     {
         if (sfxSource != null)
-        {
             sfxSource.Stop();
-        }
+        if (pitchedSfxSource != null)
+            pitchedSfxSource.Stop();
     }
 
     #endregion
@@ -219,9 +237,9 @@ public class AudioManager : MonoBehaviour
     public void SetSFXVolume(float volume)
     {
         if (sfxSource != null)
-        {
             sfxSource.volume = volume;
-        }
+        if (pitchedSfxSource != null)
+            pitchedSfxSource.volume = volume;
     }
 
     #endregion

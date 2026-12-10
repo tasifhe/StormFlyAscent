@@ -31,6 +31,17 @@ public class CharacterAnimation : MonoBehaviour
         }
     }
 
+    public void SetVisualRig(AnimancerComponent newAnimancer, AnimationClip newFlap, AnimationClip newGlide)
+    {
+        if (newAnimancer != null)
+            animancer = newAnimancer;
+        if (newFlap != null)
+            flappingClip = newFlap;
+        if (newGlide != null)
+            glideClip = newGlide;
+        currentClip = null;
+    }
+
     private void Update()
     {
         if (animancer == null || playerTransform == null || Time.deltaTime <= 0f) return;

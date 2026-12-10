@@ -10,11 +10,16 @@ public class RingObstacle : ObstacleBase
     [Range(0.1f, 1f)]
     public float accuracyThreshold = 0.7f;
 
+    [Tooltip("Accuracy needed for a Perfect center pass bonus")]
+    [Range(0.5f, 1f)]
+    public float perfectThreshold = 0.85f;
+
     [Tooltip("Center point of the ring")]
     [SerializeField] private Transform ringCenter;
 
     [Header("Visual Effects")]
     [SerializeField] private ParticleSystem successParticles;
+    [SerializeField] private GameObject successVfxPrefab;
     [SerializeField] private GameObject ringGlow;
 
     private bool playerIsInsideRing = false;
@@ -183,9 +188,10 @@ public class RingObstacle : ObstacleBase
 
         if (accuracyScore >= accuracyThreshold)
         {
+            bool isPerfect = accuracyScore >= perfectThreshold;
             if (enableDebugLogs)
-                Debug.Log($"[RingObstacle] ✓✓✓ SUCCESS! Calling OnSuccess() ✓✓✓");
-            OnSuccess();
+                Debug.Log($"[RingObstacle] ✓✓✓ SUCCESS! (Perfect={isPerfect}) Calling OnSuccess() ✓✓✓");
+            OnSuccess(isPerfect);
             PlaySuccessEffect();
         }
         else
@@ -204,6 +210,22 @@ public class RingObstacle : ObstacleBase
         if (successParticles != null)
         {
             successParticles.Play();
+        }
+
+        if (successVfxPrefab != null)
+        {
+            Vector3 spawnPos = ringCenter != null ? ringCenter.position : transform.position;
+            if (ObjectPool.Instance != null)
+            {
+                GameObject vfx = ObjectPool.Instance.Get(successVfxPrefab, spawnPos, transform.rotation);
+                if (vfx != null)
+                    ObjectPool.Instance.ReturnAfterDelay(vfx, 1.5f);
+            }
+            else
+            {
+                GameObject vfx = Instantiate(successVfxPrefab, spawnPos, transform.rotation);
+                Destroy(vfx, 1.5f);
+            }
         }
 
         if (ringGlow != null)

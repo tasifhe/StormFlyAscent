@@ -84,13 +84,13 @@ public abstract class ObstacleBase : MonoBehaviour
     protected abstract void HandlePlayerInteraction(GameObject player);
 
     /// <summary>
-    /// Play success feedback
+    /// Play success feedback with optional rising streak pitch and perfect-pass juice
     /// </summary>
-    protected virtual void OnSuccess()
+    protected virtual void OnSuccess(bool isPerfect = false)
     {
         if (enableDebugLogs)
         {
-            Debug.Log($"[ObstacleBase] ✓ OnSuccess() called for {gameObject.name}");
+            Debug.Log($"[ObstacleBase] ✓ OnSuccess(isPerfect={isPerfect}) called for {gameObject.name}");
         }
 
         if (successMaterial != null && obstacleRenderer != null)
@@ -98,16 +98,22 @@ public abstract class ObstacleBase : MonoBehaviour
             obstacleRenderer.sharedMaterial = successMaterial;
         }
 
-        PlayObstacleSound(successSound);
+        int streak = ObstacleManager.Instance != null ? ObstacleManager.Instance.ConsecutiveSuccesses : 0;
+        float pitch = 1f + Mathf.Min(streak, 8) * 0.06f;
+        PlayObstacleSound(successSound, pitch);
+
+        if (HapticFeedback.Instance != null)
+        {
+            if (isPerfect)
+                HapticFeedback.Instance.VibrateMedium();
+            else
+                HapticFeedback.Instance.VibrateLight();
+        }
 
         // Notify scoring system
         if (ObstacleManager.Instance != null)
         {
-            if (enableDebugLogs)
-            {
-                Debug.Log($"[ObstacleBase] Notifying ObstacleManager about success (+{pointValue} points)");
-            }
-            ObstacleManager.Instance.OnObstaclePassed(this, true);
+            ObstacleManager.Instance.OnObstaclePassed(this, true, isPerfect);
         }
         else
         {
@@ -145,13 +151,16 @@ public abstract class ObstacleBase : MonoBehaviour
         }
     }
 
-    protected void PlayObstacleSound(AudioClip clip)
+    protected void PlayObstacleSound(AudioClip clip, float pitch = 1f)
     {
         if (clip == null) return;
 
         if (AudioManager.Instance != null)
         {
-            AudioManager.Instance.PlaySFX(clip);
+            if (Mathf.Abs(pitch - 1f) > 0.01f)
+                AudioManager.Instance.PlaySFXPitched(clip, pitch);
+            else
+                AudioManager.Instance.PlaySFX(clip);
         }
         else
         {
