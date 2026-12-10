@@ -3,6 +3,7 @@ using UnityEngine.UI;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.EnhancedTouch;
 using TMPro;
+using DG.Tweening;
 using System.Collections;
 using Touch = UnityEngine.InputSystem.EnhancedTouch.Touch;
 
@@ -24,9 +25,23 @@ public class SplashScreenManager : MonoBehaviour
     
     [Header("Events")]
     [SerializeField] private UnityEngine.Events.UnityEvent onTapDetected;
+
+    [Header("Debug")]
+    [SerializeField] private bool enableDebugLogs = false;
+
+    [Header("Shared-Element Morph")]
+    [SerializeField] private RectTransform sharedLogoHeader;
+    [SerializeField] private Vector2 splashLogoPos = new Vector2(0f, 120f);
+    [SerializeField] private float splashLogoScale = 1.12f;
+    [SerializeField] private Vector2 menuLogoPos = new Vector2(0f, 520f);
+    [SerializeField] private float menuLogoScale = 0.86f;
+    [SerializeField] private float morphDuration = 0.55f;
+    [SerializeField] private MenuBackgroundAnimator backgroundAnimator;
+    [SerializeField] private CanvasGroup tapPromptCanvasGroup;
     
     private bool hasStarted = false;
     private bool isTransitioning = false;
+    private Tween idleBobTween;
     
     private void Start()
     {
@@ -36,8 +51,29 @@ public class SplashScreenManager : MonoBehaviour
         
         if (splashPanel != null)
             splashPanel.SetActive(true);
-            
-        if (fadeImage != null)
+
+        if (tapPromptCanvasGroup != null)
+            tapPromptCanvasGroup.alpha = 1f;
+
+        if (sharedLogoHeader != null)
+        {
+            sharedLogoHeader.anchoredPosition = splashLogoPos;
+            sharedLogoHeader.localScale = Vector3.one * splashLogoScale;
+            idleBobTween = sharedLogoHeader.DOAnchorPosY(splashLogoPos.y + 14f, 1.8f)
+                .SetLoops(-1, LoopType.Yoyo)
+                .SetEase(Ease.InOutSine)
+                .SetUpdate(true);
+
+            if (fadeImage != null)
+            {
+                Color c = fadeImage.color;
+                c.a = 0f;
+                fadeImage.color = c;
+                fadeImage.raycastTarget = false;
+                fadeImage.gameObject.SetActive(false);
+            }
+        }
+        else if (fadeImage != null)
         {
             Color c = fadeImage.color;
             c.a = 0f;
@@ -46,20 +82,18 @@ public class SplashScreenManager : MonoBehaviour
         
         StartCoroutine(PulseTextAnimation());
     }
+
+    private void OnDestroy()
+    {
+        idleBobTween?.Kill();
+        if (sharedLogoHeader != null) DOTween.Kill(sharedLogoHeader);
+        if (tapPromptCanvasGroup != null) DOTween.Kill(tapPromptCanvasGroup);
+    }
     
     private void Update()
     {
         if (hasStarted || isTransitioning)
             return;
-        
-        // DEBUG: Log touch info every 60 frames
-        if (Time.frameCount % 60 == 0)
-        {
-            int touchCount = Touch.activeTouches.Count;
-            int touchscreenCount = Touchscreen.current != null ? Touchscreen.current.touches.Count : 0;
-            int oldTouchCount = Input.touchCount; // Old Input System (Unity Remote)
-            Debug.Log($"[SplashScreen] EnhancedTouch: {touchCount}, Touchscreen: {touchscreenCount}, Old Input.touchCount: {oldTouchCount}");
-        }
         
         // Detect tap/click input - MULTIPLE METHODS for compatibility
         bool inputDetected = false;
@@ -68,11 +102,13 @@ public class SplashScreenManager : MonoBehaviour
         if (Touch.activeTouches.Count > 0)
         {
             Touch touch = Touch.activeTouches[0];
-            Debug.Log($"[SplashScreen] EnhancedTouch detected! Phase: {touch.phase}");
+            if (enableDebugLogs)
+                Debug.Log($"[SplashScreen] EnhancedTouch detected! Phase: {touch.phase}");
             
             if (touch.phase == UnityEngine.InputSystem.TouchPhase.Began)
             {
-                Debug.Log("[SplashScreen] EnhancedTouch BEGAN - triggering!");
+                if (enableDebugLogs)
+                    Debug.Log("[SplashScreen] EnhancedTouch BEGAN - triggering!");
                 inputDetected = true;
             }
         }
@@ -86,50 +122,59 @@ public class SplashScreenManager : MonoBehaviour
                 var touchControl = touches[i];
                 if (touchControl.press.wasPressedThisFrame)
                 {
-                    Debug.Log("[SplashScreen] Touchscreen.current touch detected - triggering!");
+                    if (enableDebugLogs)
+                        Debug.Log("[SplashScreen] Touchscreen.current touch detected - triggering!");
                     inputDetected = true;
                     break;
                 }
             }
         }
         
+#if ENABLE_LEGACY_INPUT_MANAGER
         // METHOD 3: Old Input System (Unity Remote compatibility)
         if (!inputDetected && Input.touchCount > 0)
         {
             UnityEngine.Touch oldTouch = Input.GetTouch(0);
-            Debug.Log($"[SplashScreen] Old Input.GetTouch detected! Phase: {oldTouch.phase}");
+            if (enableDebugLogs)
+                Debug.Log($"[SplashScreen] Old Input.GetTouch detected! Phase: {oldTouch.phase}");
             
             if (oldTouch.phase == UnityEngine.TouchPhase.Began)
             {
-                Debug.Log("[SplashScreen] Old Input Touch BEGAN - triggering!");
+                if (enableDebugLogs)
+                    Debug.Log("[SplashScreen] Old Input Touch BEGAN - triggering!");
                 inputDetected = true;
             }
         }
+#endif
         
         // Mouse input (testing) - New Input System
         if (!inputDetected && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
         {
-            Debug.Log("[SplashScreen] Mouse click detected - triggering!");
+            if (enableDebugLogs)
+                Debug.Log("[SplashScreen] Mouse click detected - triggering!");
             inputDetected = true;
         }
         
         // Keyboard input (testing) - New Input System
         if (!inputDetected && Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame)
         {
-            Debug.Log("[SplashScreen] Keyboard press detected - triggering!");
+            if (enableDebugLogs)
+                Debug.Log("[SplashScreen] Keyboard press detected - triggering!");
             inputDetected = true;
         }
         
         // Gamepad input - New Input System
         if (!inputDetected && Gamepad.current != null && Gamepad.current.buttonSouth.wasPressedThisFrame)
         {
-            Debug.Log("[SplashScreen] Gamepad button detected - triggering!");
+            if (enableDebugLogs)
+                Debug.Log("[SplashScreen] Gamepad button detected - triggering!");
             inputDetected = true;
         }
         
         if (inputDetected)
         {
-            Debug.Log("[SplashScreen] Input detected! Calling OnTapDetected()");
+            if (enableDebugLogs)
+                Debug.Log("[SplashScreen] Input detected! Calling OnTapDetected()");
             OnTapDetected();
         }
     }
@@ -143,7 +188,7 @@ public class SplashScreenManager : MonoBehaviour
         {
             // Pulse alpha using sine wave
             float alpha = Mathf.Lerp(textMinAlpha, textMaxAlpha, 
-                (Mathf.Sin(Time.time * textPulseSpeed) + 1f) * 0.5f);
+                (Mathf.Sin(Time.unscaledTime * textPulseSpeed) + 1f) * 0.5f);
             
             Color c = tapToStartText.color;
             c.a = alpha;
@@ -161,7 +206,8 @@ public class SplashScreenManager : MonoBehaviour
         hasStarted = true;
         isTransitioning = true;
         
-        Debug.Log("Tap detected! Transitioning to main menu...");
+        if (enableDebugLogs)
+            Debug.Log("Tap detected! Transitioning to main menu...");
         
         // Invoke event
         onTapDetected?.Invoke();
@@ -172,6 +218,48 @@ public class SplashScreenManager : MonoBehaviour
     
     private IEnumerator TransitionToMainMenu()
     {
+        if (sharedLogoHeader != null)
+        {
+            idleBobTween?.Kill();
+
+            if (UIAudioManager.Instance != null)
+                UIAudioManager.Instance.PlayButtonClick();
+
+            // Fade/punch out the tap prompt smoothly without flashing black
+            if (tapPromptCanvasGroup != null)
+            {
+                tapPromptCanvasGroup.DOKill();
+                tapPromptCanvasGroup.transform.DOScale(1.08f, 0.2f).SetEase(Ease.OutQuad).SetUpdate(true);
+                tapPromptCanvasGroup.DOFade(0f, 0.2f).SetEase(Ease.OutQuad).SetUpdate(true);
+            }
+            else if (tapToStartText != null)
+            {
+                tapToStartText.DOFade(0f, 0.2f).SetUpdate(true);
+            }
+
+            // Glide shared logo header up to the Main Menu header position
+            sharedLogoHeader.DOAnchorPos(menuLogoPos, morphDuration).SetEase(Ease.OutCubic).SetUpdate(true);
+            sharedLogoHeader.DOScale(menuLogoScale, morphDuration).SetEase(Ease.OutCubic).SetUpdate(true);
+
+            if (backgroundAnimator != null)
+                backgroundAnimator.ZoomToMenu();
+
+            yield return new WaitForSecondsRealtime(0.18f);
+
+            if (splashPanel != null)
+                splashPanel.SetActive(false);
+
+            MainMenuManager mainMenu = FindFirstObjectByType<MainMenuManager>();
+            if (mainMenu != null)
+            {
+                mainMenu.ShowMainMenu();
+            }
+
+            isTransitioning = false;
+            yield break;
+        }
+
+        // Legacy fallback when no sharedLogoHeader is wired
         // Stop text animation
         if (tapToStartText != null)
         {
@@ -189,7 +277,7 @@ public class SplashScreenManager : MonoBehaviour
             
             while (elapsed < fadeOutDuration)
             {
-                elapsed += Time.deltaTime;
+                elapsed += Time.unscaledDeltaTime;
                 fadeImage.color = Color.Lerp(startColor, targetColor, elapsed / fadeOutDuration);
                 yield return null;
             }
@@ -200,10 +288,10 @@ public class SplashScreenManager : MonoBehaviour
             splashPanel.SetActive(false);
         
         // Notify main menu manager to show
-        MainMenuManager mainMenu = FindFirstObjectByType<MainMenuManager>();
-        if (mainMenu != null)
+        MainMenuManager legacyMainMenu = FindFirstObjectByType<MainMenuManager>();
+        if (legacyMainMenu != null)
         {
-            mainMenu.ShowMainMenu();
+            legacyMainMenu.ShowMainMenu();
         }
         
         // Fade back in
@@ -215,7 +303,7 @@ public class SplashScreenManager : MonoBehaviour
             
             while (elapsed < fadeOutDuration)
             {
-                elapsed += Time.deltaTime;
+                elapsed += Time.unscaledDeltaTime;
                 fadeImage.color = Color.Lerp(startColor, targetColor, elapsed / fadeOutDuration);
                 yield return null;
             }

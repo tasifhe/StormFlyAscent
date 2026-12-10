@@ -48,11 +48,15 @@ public class GameOverUI : MonoBehaviour
         if (canvasGroup == null) canvasGroup = gameOverPanel.AddComponent<CanvasGroup>();
         if (panelRectTransform == null) panelRectTransform = gameOverPanel.GetComponent<RectTransform>();
 
-        // Disable initially
+        // Hide initially without disabling this script's own GameObject
         if (gameOverPanel != null)
         {
-            gameOverPanel.SetActive(false);
+            if (gameOverPanel != gameObject)
+            {
+                gameOverPanel.SetActive(false);
+            }
             canvasGroup.alpha = 0f;
+            canvasGroup.interactable = false;
             canvasGroup.blocksRaycasts = false;
         }
     }
@@ -77,10 +81,15 @@ public class GameOverUI : MonoBehaviour
         DOTween.Kill(this);
         DOTween.Kill(panelRectTransform);
         DOTween.Kill(canvasGroup);
+        if (highScoreText != null) DOTween.Kill(highScoreText.transform);
     }
     
     public void ShowGameOver()
     {
+        if (!gameObject.activeInHierarchy)
+        {
+            gameObject.SetActive(true);
+        }
         StartCoroutine(ShowSequence());
     }
     
@@ -90,10 +99,17 @@ public class GameOverUI : MonoBehaviour
         
         // 1. Activate Panel
         gameOverPanel.SetActive(true);
+        canvasGroup.interactable = true;
         canvasGroup.blocksRaycasts = true;
         
         // 2. Play Sound
-        if (gameOverSound) audioSource.PlayOneShot(gameOverSound);
+        if (gameOverSound != null)
+        {
+            if (AudioManager.Instance != null)
+                AudioManager.Instance.PlaySFX(gameOverSound);
+            else if (audioSource != null)
+                audioSource.PlayOneShot(gameOverSound);
+        }
         
         // 3. Reset State for Animation
         canvasGroup.alpha = 0f;
@@ -182,7 +198,13 @@ public class GameOverUI : MonoBehaviour
     /// </summary>
     private void OnButtonClick(Button btn, System.Action action)
     {
-        if (buttonClickSound) audioSource.PlayOneShot(buttonClickSound);
+        if (buttonClickSound != null)
+        {
+            if (AudioManager.Instance != null)
+                AudioManager.Instance.PlaySFX(buttonClickSound);
+            else if (audioSource != null)
+                audioSource.PlayOneShot(buttonClickSound);
+        }
         
         // Punch Effect
         btn.transform.DOKill();

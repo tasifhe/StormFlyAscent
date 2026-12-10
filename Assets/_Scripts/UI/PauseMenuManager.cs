@@ -37,6 +37,7 @@ public class PauseMenuManager : MonoBehaviour
     private bool isPaused = false;
     private MenuSceneManager sceneManager;
     private SettingsManager settingsManager;
+    private GameStartManager gameStartManager;
 
     private void Awake()
     {
@@ -47,6 +48,7 @@ public class PauseMenuManager : MonoBehaviour
             sceneManager = FindFirstObjectByType<MenuSceneManager>();
         }
         settingsManager = FindFirstObjectByType<SettingsManager>();
+        gameStartManager = FindFirstObjectByType<GameStartManager>();
 
         // Setup button listeners
         if (openPauseButton != null)
@@ -113,6 +115,8 @@ public class PauseMenuManager : MonoBehaviour
     public void PauseGame()
     {
         if (isPaused) return;
+        if (ObstacleManager.Instance != null && ObstacleManager.Instance.IsGameOver) return;
+        if (gameStartManager != null && !gameStartManager.HasStarted) return;
 
         isPaused = true;
         Time.timeScale = 0f; // Freeze game
@@ -234,25 +238,30 @@ public class PauseMenuManager : MonoBehaviour
         {
             // Load from SettingsManager if available
             if (musicSlider != null)
-                musicSlider.value = settingsManager.GetMusicVolume();
+                musicSlider.SetValueWithoutNotify(settingsManager.GetMusicVolume());
             if (soundFxSlider != null)
-                soundFxSlider.value = settingsManager.GetSFXVolume();
-            if (vibrationToggle != null)
+                soundFxSlider.SetValueWithoutNotify(settingsManager.GetSFXVolume());
+            if (vibrationToggle != null && vibrationToggle.IsOn != SettingsManager.IsVibrationEnabled())
                 vibrationToggle.SetValue(SettingsManager.IsVibrationEnabled());
-            if (gyroControlToggle != null)
+            if (gyroControlToggle != null && gyroControlToggle.IsOn != SettingsManager.IsGyroControlEnabled())
                 gyroControlToggle.SetValue(SettingsManager.IsGyroControlEnabled());
         }
         else
         {
             // Load from PlayerPrefs directly
+            float musicVol = PlayerPrefs.GetFloat("MusicVolume", 0.7f);
+            float sfxVol = PlayerPrefs.GetFloat("SFXVolume", 0.8f);
+            bool vibOn = PlayerPrefs.GetInt("Vibration", 1) == 1;
+            bool gyroOn = PlayerPrefs.GetInt("GyroControl", 0) == 1;
+
             if (musicSlider != null)
-                musicSlider.value = PlayerPrefs.GetFloat("MusicVolume", 0.7f);
+                musicSlider.SetValueWithoutNotify(musicVol);
             if (soundFxSlider != null)
-                soundFxSlider.value = PlayerPrefs.GetFloat("SFXVolume", 0.8f);
-            if (vibrationToggle != null)
-                vibrationToggle.SetValue(PlayerPrefs.GetInt("Vibration", 1) == 1);
-            if (gyroControlToggle != null)
-                gyroControlToggle.SetValue(PlayerPrefs.GetInt("GyroControl", 0) == 1);
+                soundFxSlider.SetValueWithoutNotify(sfxVol);
+            if (vibrationToggle != null && vibrationToggle.IsOn != vibOn)
+                vibrationToggle.SetValue(vibOn);
+            if (gyroControlToggle != null && gyroControlToggle.IsOn != gyroOn)
+                gyroControlToggle.SetValue(gyroOn);
         }
     }
 
@@ -298,12 +307,29 @@ public class PauseMenuManager : MonoBehaviour
         PlayerPrefs.SetInt("GyroControl", enabled ? 1 : 0);
         PlayerPrefs.Save();
 
-        // Enable/disable gyro immediately if system supports it
+        // Enable/disable gyro & accelerometer safely for active input backend
+#if ENABLE_INPUT_SYSTEM
+        if (UnityEngine.InputSystem.Gyroscope.current != null)
+        {
+            if (enabled)
+                InputSystem.EnableDevice(UnityEngine.InputSystem.Gyroscope.current);
+            else
+                InputSystem.DisableDevice(UnityEngine.InputSystem.Gyroscope.current);
+        }
+        if (UnityEngine.InputSystem.Accelerometer.current != null)
+        {
+            if (enabled)
+                InputSystem.EnableDevice(UnityEngine.InputSystem.Accelerometer.current);
+            else
+                InputSystem.DisableDevice(UnityEngine.InputSystem.Accelerometer.current);
+        }
+#elif ENABLE_LEGACY_INPUT_MANAGER
 #if UNITY_ANDROID || UNITY_IOS
         if (SystemInfo.supportsGyroscope)
         {
             Input.gyro.enabled = enabled;
         }
+#endif
 #endif
 
         Debug.Log($"Gyro Control: {(enabled ? "Enabled" : "Disabled")}");
@@ -314,6 +340,14 @@ public class PauseMenuManager : MonoBehaviour
     private void OnDestroy()
     {
         // Clean up DOTween animations
-        DOTween.Kill(pauseMenuPanel);
+        if (pauseMenuPanel != null)
+        {
+            DOTween.Kill(pauseMenuPanel.transform);
+            CanvasGroup canvasGroup = pauseMenuPanel.GetComponent<CanvasGroup>();
+            if (canvasGroup != null)
+            {
+                DOTween.Kill(canvasGroup);
+            }
+        }
     }
 }

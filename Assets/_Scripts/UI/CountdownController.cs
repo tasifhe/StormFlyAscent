@@ -139,15 +139,15 @@ public class CountdownController : MonoBehaviour
             Debug.Log("[CountdownController] Panel hidden");
         }
 
-        // Notify listeners FIRST
-        Debug.Log("[CountdownController] Notifying listeners (game still paused)...");
+        // Notify listeners that countdown is complete
+        Debug.Log("[CountdownController] Countdown complete! Notifying listeners...");
         OnCountdownComplete?.Invoke();
 
-        // Small delay to ensure listeners finish processing
+        // Small delay to ensure listeners finish processing (character initialization, etc.)
         yield return new WaitForSecondsRealtime(0.1f);
 
-        // NOW resume the game - this is the LAST thing we do
+        // NOW resume the game - this is the FINAL step that starts gameplay
         Time.timeScale = 1f;
-        Debug.Log("[CountdownController] ✅ GAME RESUMED! Let's play!");
+        Debug.Log("[CountdownController] ✅ GAME RESUMED! Time.timeScale = 1. GAME START!");
     }
 }

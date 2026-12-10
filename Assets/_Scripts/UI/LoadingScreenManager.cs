@@ -21,7 +21,7 @@ public class LoadingScreenManager : MonoBehaviour
 
     [Header("Animation Settings")]
     [SerializeField] private float fadeInDuration = 0.5f;
-    [SerializeField] private float fadeOutDuration = 0.8f;
+    [SerializeField] private float fadeOutDuration = 0.5f; // Faster fadeout for smoother transitions
     [SerializeField] private Ease fadeEase = Ease.InOutQuad;
     [SerializeField] private float progressSmoothness = 5f;
     [SerializeField] private float spinnerRotationSpeed = 360f;
@@ -49,8 +49,8 @@ public class LoadingScreenManager : MonoBehaviour
 
     [Header("Advanced Settings")]
     [SerializeField] private bool showDetailedProgress = true;
-    [SerializeField] private float minimumDisplayTime = 1.5f;
-    [SerializeField] private float completionHoldTime = 0.3f;
+    [SerializeField] private float minimumDisplayTime = 1.0f; // Reduced from 1.5f for faster restarts
+    [SerializeField] private float completionHoldTime = 0.2f; // Reduced from 0.3f
 
     // Private state
     private float currentProgress = 0f;
@@ -81,14 +81,24 @@ public class LoadingScreenManager : MonoBehaviour
             instance = this;
             transform.SetParent(null); // Detach from parent to ensure DontDestroyOnLoad works cleanly
             DontDestroyOnLoad(gameObject);
+            Debug.Log("[LoadingScreenManager] Instance created and set to DontDestroyOnLoad");
         }
         else if (instance != this)
         {
+            Debug.Log("[LoadingScreenManager] Duplicate instance found, destroying");
             Destroy(gameObject);
             return;
         }
 
         InitializeLoadingScreen();
+        
+        // Ensure the loading screen starts active but invisible
+        // This prevents "not found" issues
+        if (!gameObject.activeSelf)
+        {
+            gameObject.SetActive(true);
+            Debug.Log("[LoadingScreenManager] Activated GameObject to ensure it can be found");
+        }
     }
 
     private void OnDestroy()
@@ -176,6 +186,9 @@ public class LoadingScreenManager : MonoBehaviour
             progressBar.maxValue = 1f;
         }
 
+        if (statusText != null) statusText.gameObject.SetActive(showDetailedProgress);
+        if (progressText != null) progressText.gameObject.SetActive(showDetailedProgress);
+
         // Setup gradient for progress bar
         if (progressBarGradient == null && progressBarFill != null)
         {
@@ -198,11 +211,27 @@ public class LoadingScreenManager : MonoBehaviour
     /// </summary>
     public async Task ShowAsync()
     {
+        Debug.Log("[LoadingScreenManager] ShowAsync called");
+        
         isLoading = true;
-        gameObject.SetActive(true);
+        
+        // Ensure GameObject is active
+        if (!gameObject.activeSelf)
+        {
+            gameObject.SetActive(true);
+            Debug.Log("[LoadingScreenManager] GameObject activated");
+        }
 
         // Get canvas group reference if needed
-        if (loadingCanvasGroup == null) loadingCanvasGroup = GetComponent<CanvasGroup>();
+        if (loadingCanvasGroup == null)
+        {
+            loadingCanvasGroup = GetComponent<CanvasGroup>();
+            if (loadingCanvasGroup == null)
+            {
+                Debug.LogError("[LoadingScreenManager] CanvasGroup is missing! Cannot show loading screen.");
+                return;
+            }
+        }
 
         // Reset progress
         currentProgress = 0f;
@@ -230,10 +259,15 @@ public class LoadingScreenManager : MonoBehaviour
 
             // Start from transparent and fade to visible
             loadingCanvasGroup.alpha = 0f;
+            
+            Debug.Log("[LoadingScreenManager] Starting fade-in animation");
+            
             await loadingCanvasGroup.DOFade(1f, fadeInDuration)
                 .SetEase(fadeEase)
                 .SetUpdate(true)
                 .AsyncWaitForCompletion();
+                
+            Debug.Log("[LoadingScreenManager] Fade-in complete, loading screen now visible");
         }
     }
 
@@ -283,6 +317,7 @@ public class LoadingScreenManager : MonoBehaviour
             progressTween.Kill();
         }
 
+        float tweenDuration = Mathf.Clamp(1f / Mathf.Max(progressSmoothness, 0.1f), 0.05f, 1f);
         progressTween = DOTween.To(
             () => currentProgress,
             x =>
@@ -291,7 +326,7 @@ public class LoadingScreenManager : MonoBehaviour
                 UpdateProgressUI(x);
             },
             targetProgress,
-            0.3f
+            tweenDuration
         ).SetEase(Ease.OutQuad).SetUpdate(true);
     }
 
@@ -302,10 +337,14 @@ public class LoadingScreenManager : MonoBehaviour
     {
         if (statusText != null)
         {
+            statusText.gameObject.SetActive(showDetailedProgress);
             statusText.text = status;
 
-            // Animate text appearance
-            statusText.transform.DOPunchScale(Vector3.one * 0.1f, 0.3f, 5, 0.5f).SetUpdate(true);
+            if (showDetailedProgress)
+            {
+                // Animate text appearance
+                statusText.transform.DOPunchScale(Vector3.one * 0.1f, 0.3f, 5, 0.5f).SetUpdate(true);
+            }
         }
     }
 
@@ -329,8 +368,12 @@ public class LoadingScreenManager : MonoBehaviour
         // Update progress text
         if (progressText != null)
         {
-            int percentage = Mathf.RoundToInt(progress * 100);
-            progressText.text = $"{percentage}%";
+            progressText.gameObject.SetActive(showDetailedProgress);
+            if (showDetailedProgress)
+            {
+                int percentage = Mathf.RoundToInt(progress * 100);
+                progressText.text = $"{percentage}%";
+            }
         }
     }
 
@@ -388,6 +431,11 @@ public class LoadingScreenManager : MonoBehaviour
     /// Get current progress value
     /// </summary>
     public float CurrentProgress => currentProgress;
+
+    /// <summary>
+    /// Get minimum display duration for the loading screen
+    /// </summary>
+    public float MinimumDisplayTime => minimumDisplayTime;
 
     #endregion
 }

@@ -14,7 +14,7 @@ public class MenuSceneManager : MonoBehaviour
     [SerializeField] private string gameSceneName = "Level 1";
 
     [Header("Loading Configuration")]
-    [SerializeField] private float minimumLoadTime = 1.5f;
+    [SerializeField] private float minimumLoadTime = 0.8f; // Reduced for faster restarts
     [SerializeField] private bool simulateProgress = false;
     [SerializeField] private float progressSimulationSpeed = 0.5f;
 
@@ -43,6 +43,7 @@ public class MenuSceneManager : MonoBehaviour
         if (instance == null)
         {
             instance = this;
+            transform.SetParent(null);
             DontDestroyOnLoad(gameObject);
             Debug.Log("[MenuSceneManager] Initialized and set to DontDestroyOnLoad");
         }
@@ -53,13 +54,36 @@ public class MenuSceneManager : MonoBehaviour
             return;
         }
 
-        // Find or validate loading screen
+        // Find or validate loading screen - will retry in Start if not found
+        FindLoadingScreen();
+    }
+
+    private void Start()
+    {
+        // Retry finding loading screen if it wasn't found in Awake
+        if (loadingScreen == null)
+        {
+            Debug.LogWarning("[MenuSceneManager] LoadingScreen was null in Awake, retrying in Start...");
+            FindLoadingScreen();
+        }
+    }
+
+    /// <summary>
+    /// Find and validate loading screen manager
+    /// </summary>
+    private void FindLoadingScreen()
+    {
         if (loadingScreen == null)
         {
             loadingScreen = LoadingScreenManager.Instance;
-            if (loadingScreen == null)
+            
+            if (loadingScreen != null)
             {
-                Debug.LogWarning("[MenuSceneManager] LoadingScreenManager not found in scene");
+                Debug.Log("[MenuSceneManager] ✓ LoadingScreenManager found and linked");
+            }
+            else
+            {
+                Debug.LogError("[MenuSceneManager] ✗ LoadingScreenManager NOT FOUND! Loading screen will not appear!");
             }
         }
     }
@@ -181,14 +205,28 @@ public class MenuSceneManager : MonoBehaviour
         {
             Debug.Log($"[MenuSceneManager] Starting to load scene: {sceneName}");
 
+            // CRITICAL: Ensure loading screen is found before showing
+            if (loadingScreen == null)
+            {
+                Debug.LogWarning("[MenuSceneManager] Loading screen was null, attempting to find it now...");
+                loadingScreen = LoadingScreenManager.Instance;
+                
+                if (loadingScreen == null)
+                {
+                    Debug.LogError("[MenuSceneManager] CRITICAL: LoadingScreenManager still not found! Scene will load without loading screen.");
+                }
+            }
+
             // Show loading screen
             if (loadingScreen != null)
             {
+                Debug.Log("[MenuSceneManager] Showing loading screen...");
                 await loadingScreen.ShowAsync();
+                Debug.Log("[MenuSceneManager] Loading screen visible");
             }
             else
             {
-                Debug.LogWarning("[MenuSceneManager] No loading screen available");
+                Debug.LogError("[MenuSceneManager] No loading screen available - loading without visual feedback!");
             }
 
             // Hide current menu if in main menu
@@ -196,6 +234,15 @@ public class MenuSceneManager : MonoBehaviour
 
             // Start async scene loading
             AsyncOperation asyncLoad = SceneManager.LoadSceneAsync(sceneName);
+            if (asyncLoad == null)
+            {
+                Debug.LogError($"[MenuSceneManager] Failed to start LoadSceneAsync for '{sceneName}'");
+                if (loadingScreen != null && loadingScreen.IsLoading)
+                {
+                    await loadingScreen.HideAsync();
+                }
+                return;
+            }
             asyncLoad.allowSceneActivation = false;
 
             // Track progress
@@ -215,22 +262,24 @@ public class MenuSceneManager : MonoBehaviour
                 await Task.Yield();
             }
 
-            // Phase 2: Preparing assets (70% - 85%)
-            if (loadingScreen != null)
+            // Phase 2 & 3: Simulated progress stages only when explicitly enabled
+            if (simulateProgress)
             {
-                loadingScreen.SetProgress(0.7f, "Preparing Assets...");
+                int stepDelayMs = Mathf.RoundToInt(200f / Mathf.Max(progressSimulationSpeed, 0.1f));
+
+                if (loadingScreen != null)
+                {
+                    loadingScreen.SetProgress(0.7f, "Preparing Assets...");
+                }
+                await Task.Delay(stepDelayMs);
+
+                if (loadingScreen != null)
+                {
+                    loadingScreen.SetProgress(0.85f, "Almost Ready...");
+                }
+                await Task.Delay(stepDelayMs);
             }
 
-            await Task.Delay(200);
-
-            if (loadingScreen != null)
-            {
-                loadingScreen.SetProgress(0.85f, "Almost Ready...");
-            }
-
-            await Task.Delay(200);
-
-            // Phase 3: Finalizing (85% - 95%)
             if (loadingScreen != null)
             {
                 loadingScreen.SetProgress(0.95f, "Finalizing...");
@@ -254,11 +303,14 @@ public class MenuSceneManager : MonoBehaviour
                 await Task.Yield();
             }
 
-            Debug.Log($"[MenuSceneManager] Scene {sceneName} loaded successfully");
+            // Release unused assets from the previous scene behind the loading screen
+            AsyncOperation unloadOp = Resources.UnloadUnusedAssets();
+            while (unloadOp != null && !unloadOp.isDone)
+            {
+                await Task.Yield();
+            }
 
-            // CRITICAL: Pause the game immediately so it doesn't start playing during loading screen fadeout
-            Time.timeScale = 0f;
-            Debug.Log("[MenuSceneManager] Game paused during loading screen completion");
+            Debug.Log($"[MenuSceneManager] Scene {sceneName} loaded successfully");
 
             // Complete loading (95% - 100%)
             if (loadingScreen != null)
@@ -269,9 +321,7 @@ public class MenuSceneManager : MonoBehaviour
             // Post-load initialization
             await OnSceneLoadedAsync(sceneName);
 
-            // IMPORTANT: Resume the game AFTER loading screen is fully hidden
-            Time.timeScale = 1f;
-            Debug.Log("[MenuSceneManager] Game resumed - loading complete!");
+            Debug.Log("[MenuSceneManager] Scene loading completed. Time scale control handed to scene systems.");
 
 
         }
@@ -355,9 +405,9 @@ public class MenuSceneManager : MonoBehaviour
     /// </summary>
     private void InitializeGameplay()
     {
-        // Resume time in case it was paused
-        Time.timeScale = 1f;
-
+        // DO NOT resume time here - GameStartManager handles game pause/resume with countdown
+        Debug.Log("[MenuSceneManager] Gameplay initialized. Awaiting GameStartManager countdown...");
+        
         // Additional gameplay initialization can go here
     }
 

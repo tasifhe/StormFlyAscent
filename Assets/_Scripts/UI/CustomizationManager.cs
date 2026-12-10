@@ -44,9 +44,18 @@ public class CustomizationManager : MonoBehaviour
     [Header("Currency Display")]
     [SerializeField] private TextMeshProUGUI coinsText;
     
+    private class SkinButtonEntry
+    {
+        public BirdSkin skin;
+        public GameObject root;
+        public GameObject lockIcon;
+        public TextMeshProUGUI costText;
+        public GameObject equippedIndicator;
+    }
+
     private BirdSkin currentlySelectedSkin;
     private BirdSkin equippedSkin;
-    private List<GameObject> skinButtons = new List<GameObject>();
+    private List<SkinButtonEntry> skinButtonEntries = new List<SkinButtonEntry>();
     private MainMenuManager mainMenuManager;
     
     private const string EQUIPPED_SKIN_KEY = "EquippedSkin";
@@ -130,26 +139,27 @@ public class CustomizationManager : MonoBehaviour
             return;
         
         // Clear existing buttons
-        foreach (var button in skinButtons)
+        foreach (var entry in skinButtonEntries)
         {
-            Destroy(button);
+            if (entry.root != null)
+                Destroy(entry.root);
         }
-        skinButtons.Clear();
+        skinButtonEntries.Clear();
         
         // Create button for each skin
         foreach (var skin in availableSkins)
         {
             GameObject buttonObj = Instantiate(skinButtonPrefab, skinScrollContent);
-            skinButtons.Add(buttonObj);
             
             // Setup button
             Button button = buttonObj.GetComponent<Button>();
             if (button != null)
             {
-                button.onClick.AddListener(() => SelectSkin(skin));
+                BirdSkin capturedSkin = skin;
+                button.onClick.AddListener(() => SelectSkin(capturedSkin));
             }
             
-            // Setup visuals
+            // Setup static visuals
             Image previewImage = buttonObj.transform.Find("PreviewImage")?.GetComponent<Image>();
             if (previewImage != null && skin.previewImage != null)
             {
@@ -161,34 +171,49 @@ public class CustomizationManager : MonoBehaviour
             {
                 nameText.text = skin.skinName;
             }
-            
-            // Show lock icon if not unlocked
-            GameObject lockIcon = buttonObj.transform.Find("LockIcon")?.gameObject;
-            if (lockIcon != null)
+
+            // Cache dynamic indicators to update in-place without rebuilding UI
+            var entry = new SkinButtonEntry
             {
-                lockIcon.SetActive(!skin.isUnlocked);
+                skin = skin,
+                root = buttonObj,
+                lockIcon = buttonObj.transform.Find("LockIcon")?.gameObject,
+                costText = buttonObj.transform.Find("CostText")?.GetComponent<TextMeshProUGUI>(),
+                equippedIndicator = buttonObj.transform.Find("EquippedIndicator")?.gameObject
+            };
+            skinButtonEntries.Add(entry);
+        }
+
+        RefreshSkinButtonStates();
+    }
+
+    private void RefreshSkinButtonStates()
+    {
+        foreach (var entry in skinButtonEntries)
+        {
+            if (entry.skin == null) continue;
+
+            if (entry.lockIcon != null)
+            {
+                entry.lockIcon.SetActive(!entry.skin.isUnlocked);
             }
-            
-            // Show cost if not unlocked
-            TextMeshProUGUI costText = buttonObj.transform.Find("CostText")?.GetComponent<TextMeshProUGUI>();
-            if (costText != null)
+
+            if (entry.costText != null)
             {
-                if (skin.isUnlocked)
+                if (entry.skin.isUnlocked)
                 {
-                    costText.gameObject.SetActive(false);
+                    entry.costText.gameObject.SetActive(false);
                 }
                 else
                 {
-                    costText.gameObject.SetActive(true);
-                    costText.text = skin.cost.ToString();
+                    entry.costText.gameObject.SetActive(true);
+                    entry.costText.text = entry.skin.cost.ToString();
                 }
             }
-            
-            // Show equipped indicator
-            GameObject equippedIndicator = buttonObj.transform.Find("EquippedIndicator")?.gameObject;
-            if (equippedIndicator != null)
+
+            if (entry.equippedIndicator != null)
             {
-                equippedIndicator.SetActive(skin == equippedSkin);
+                entry.equippedIndicator.SetActive(entry.skin == equippedSkin);
             }
         }
     }
@@ -281,7 +306,7 @@ public class CustomizationManager : MonoBehaviour
             if (TryUnlockSkin(currentlySelectedSkin))
             {
                 Debug.Log("Unlocked skin: " + currentlySelectedSkin.skinName);
-                PopulateSkinList(); // Refresh list
+                RefreshSkinButtonStates();
                 UpdateSelectButton();
             }
         }
@@ -339,7 +364,7 @@ public class CustomizationManager : MonoBehaviour
         Debug.Log("Equipped skin: " + skin.skinName);
         
         // Refresh UI
-        PopulateSkinList();
+        RefreshSkinButtonStates();
         UpdateSelectButton();
     }
     
@@ -411,7 +436,7 @@ public class CustomizationManager : MonoBehaviour
             PlayerPrefs.SetInt(unlockKey, 1);
         }
         PlayerPrefs.Save();
-        PopulateSkinList();
+        RefreshSkinButtonStates();
         Debug.Log("Unlocked all skins for testing");
     }
     

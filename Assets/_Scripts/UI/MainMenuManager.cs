@@ -1,11 +1,15 @@
 using UnityEngine;
 using UnityEngine.UI;
-using UnityEngine.EventSystems;
-using UnityEngine.InputSystem.UI;
+using TMPro;
 using DG.Tweening;
+using System.Collections.Generic;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 /// <summary>
 /// Main menu manager that controls navigation between menu panels with DOTween animations
+/// Uses UIAudioManager for sound, ButtonEffects for button animations, and EventSystemEnsurer for input
 /// </summary>
 public class MainMenuManager : MonoBehaviour
 {
@@ -23,47 +27,37 @@ public class MainMenuManager : MonoBehaviour
     [Header("DOTween Animation Settings")]
     [SerializeField] private float panelFadeDuration = 0.4f;
     [SerializeField] private float panelScaleDuration = 0.5f;
-    [SerializeField] private float buttonScaleDuration = 0.2f;
     [SerializeField] private Ease panelEaseIn = Ease.OutBack;
     [SerializeField] private Ease panelEaseOut = Ease.InBack;
     [SerializeField] private Vector3 panelStartScale = new Vector3(0.8f, 0.8f, 1f);
-    [SerializeField] private float buttonHoverScale = 1.1f;
 
     [Header("Settings")]
     [SerializeField] private bool hideOnStart = true;
-
-    [Header("Audio (Optional)")]
-    [SerializeField] private AudioClip buttonClickSound;
-    [SerializeField] private AudioClip panelOpenSound;
-    [SerializeField] private AudioClip panelCloseSound;
-    [SerializeField] private AudioClip buttonHoverSound;
-    [SerializeField][Range(0f, 1f)] private float sfxVolume = 0.7f;
 
     [Header("Visual Effects")]
     [SerializeField] private ParticleSystem menuParticles;
     [SerializeField] private bool enableParticleEffects = true;
 
-    [Header("Button Animation")]
-    [SerializeField] private float buttonClickScale = 0.9f;
-    [SerializeField] private float buttonClickDuration = 0.15f;
+    [Header("Overhauled Layout & HUD")]
+    [SerializeField] private RectTransform topBar;
+    [SerializeField] private RectTransform bottomControls;
+    [SerializeField] private RectTransform secondaryButtonsRow;
+    [SerializeField] private TextMeshProUGUI highScoreText;
+    [SerializeField] private TextMeshProUGUI coinsText;
+    [SerializeField] private MenuBackgroundAnimator backgroundAnimator;
+    [SerializeField] private Button topSettingsButton;
+    [SerializeField] private CanvasGroup sharedLogoCanvasGroup;
 
-    private AudioSource audioSource;
     private MenuSceneManager sceneManager;
     private bool isTransitioning = false;
+    private Tween startPulseTween;
+    private Vector2 topBarRestPos;
+    private Vector2 bottomControlsRestPos;
+    private bool restPositionsCached = false;
+    private readonly Dictionary<RectTransform, Vector2> modalRestPositions = new Dictionary<RectTransform, Vector2>();
 
     private void Awake()
     {
-        // CRITICAL: Ensure EventSystem exists for touch input to work
-        EnsureEventSystem();
-
-        // Get references
-        audioSource = GetComponent<AudioSource>();
-        if (audioSource == null)
-            audioSource = gameObject.AddComponent<AudioSource>();
-
-        audioSource.playOnAwake = false;
-        audioSource.volume = sfxVolume;
-
         // Get scene manager
         sceneManager = MenuSceneManager.Instance;
         if (sceneManager == null)
@@ -76,20 +70,37 @@ public class MainMenuManager : MonoBehaviour
             startButton.onClick.AddListener(OnStartButtonClicked);
         if (settingsButton != null)
             settingsButton.onClick.AddListener(OnSettingsButtonClicked);
+        if (topSettingsButton != null)
+            topSettingsButton.onClick.AddListener(OnSettingsButtonClicked);
         if (customizationButton != null)
             customizationButton.onClick.AddListener(OnCustomizationButtonClicked);
         if (exitButton != null)
             exitButton.onClick.AddListener(OnExitButtonClicked);
 
-        // Add hover effects to all buttons (ONLY on desktop, not mobile)
-#if !UNITY_ANDROID && !UNITY_IOS
-        AddButtonHoverEffect(startButton);
-        AddButtonHoverEffect(settingsButton);
-        AddButtonHoverEffect(customizationButton);
-        AddButtonHoverEffect(exitButton);
-        Debug.Log("[MainMenuManager] Desktop platform - hover effects enabled");
-#else
-        Debug.Log("[MainMenuManager] Mobile platform - hover effects disabled for better touch responsiveness");
+        CacheRestPositions();
+    }
+
+    private void CacheRestPositions()
+    {
+        if (restPositionsCached) return;
+        restPositionsCached = true;
+        if (topBar != null) topBarRestPos = topBar.anchoredPosition;
+        if (bottomControls != null) bottomControlsRestPos = bottomControls.anchoredPosition;
+    }
+
+    private void Update()
+    {
+        if (isTransitioning) return;
+
+#if ENABLE_INPUT_SYSTEM
+        if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+        {
+            if ((settingsPanel != null && settingsPanel.activeSelf) ||
+                (customizationPanel != null && customizationPanel.activeSelf))
+            {
+                ReturnToMainMenu();
+            }
+        }
 #endif
     }
 
@@ -120,24 +131,112 @@ public class MainMenuManager : MonoBehaviour
     private void OnDestroy()
     {
         // Kill all DOTween animations on this object to prevent memory leaks
+        startPulseTween?.Kill();
         DOTween.Kill(this);
-        if (mainMenuPanel != null) DOTween.Kill(mainMenuPanel.transform);
-        if (settingsPanel != null) DOTween.Kill(settingsPanel.transform);
-        if (customizationPanel != null) DOTween.Kill(customizationPanel.transform);
+        KillPanelTweens(mainMenuPanel);
+        KillPanelTweens(settingsPanel);
+        KillPanelTweens(customizationPanel);
+        if (topBar != null) DOTween.Kill(topBar);
+        if (bottomControls != null) DOTween.Kill(bottomControls);
+        if (secondaryButtonsRow != null) DOTween.Kill(secondaryButtonsRow);
+        if (startButton != null) DOTween.Kill(startButton.transform);
+        if (exitButton != null) DOTween.Kill(exitButton.transform);
+        if (sharedLogoCanvasGroup != null) DOTween.Kill(sharedLogoCanvasGroup);
+    }
+
+    private void KillPanelTweens(GameObject panel)
+    {
+        if (panel == null) return;
+        DOTween.Kill(panel.transform);
+        CanvasGroup cg = panel.GetComponent<CanvasGroup>();
+        if (cg != null) DOTween.Kill(cg);
     }
 
     #region Public Methods
 
     /// <summary>
-    /// Show the main menu (called after splash screen)
+    /// Show the main menu (called after splash screen or returning from modal)
     /// </summary>
     public void ShowMainMenu()
     {
-        ShowPanel(mainMenuPanel);
+        CacheRestPositions();
+        RefreshPlayerHUD();
+
+        ShowPanel(mainMenuPanel, animateScaleAndSlide: false);
         HidePanel(settingsPanel);
         HidePanel(customizationPanel);
+        SetSharedLogoVisible(true, 0.25f);
 
-        PlaySound(panelOpenSound);
+        AnimateMainMenuEntrance();
+
+        if (UIAudioManager.Instance != null)
+            UIAudioManager.Instance.PlayPanelOpen();
+    }
+
+    private void RefreshPlayerHUD()
+    {
+        if (highScoreText != null)
+            highScoreText.text = $"BEST {PlayerPrefs.GetInt("HighScore", 0):N0}";
+
+        if (coinsText != null)
+            coinsText.text = $"{PlayerPrefs.GetInt("PlayerCoins", 0):N0}";
+    }
+
+    private void AnimateMainMenuEntrance()
+    {
+        startPulseTween?.Kill();
+
+        if (topBar != null)
+        {
+            DOTween.Kill(topBar);
+            topBar.anchoredPosition = topBarRestPos + new Vector2(0f, 80f);
+            topBar.DOAnchorPos(topBarRestPos, 0.4f).SetEase(Ease.OutCubic).SetUpdate(true);
+        }
+
+        if (bottomControls != null)
+        {
+            DOTween.Kill(bottomControls);
+            bottomControls.anchoredPosition = bottomControlsRestPos;
+        }
+
+        if (startButton != null)
+        {
+            DOTween.Kill(startButton.transform);
+            startButton.transform.localScale = Vector3.one * 0.85f;
+            startButton.transform.DOScale(Vector3.one, 0.38f)
+                .SetEase(Ease.OutBack)
+                .SetUpdate(true)
+                .OnComplete(() =>
+                {
+                    if (startButton != null && mainMenuPanel != null && mainMenuPanel.activeInHierarchy && !isTransitioning)
+                    {
+                        startPulseTween = startButton.transform.DOScale(1.035f, 1.2f)
+                            .SetLoops(-1, LoopType.Yoyo)
+                            .SetEase(Ease.InOutSine)
+                            .SetUpdate(true);
+                    }
+                });
+        }
+
+        if (secondaryButtonsRow != null)
+        {
+            DOTween.Kill(secondaryButtonsRow);
+            secondaryButtonsRow.localScale = Vector3.one * 0.88f;
+            secondaryButtonsRow.DOScale(Vector3.one, 0.36f)
+                .SetDelay(0.07f)
+                .SetEase(Ease.OutBack)
+                .SetUpdate(true);
+        }
+
+        if (exitButton != null)
+        {
+            DOTween.Kill(exitButton.transform);
+            exitButton.transform.localScale = Vector3.one * 0.88f;
+            exitButton.transform.DOScale(Vector3.one, 0.32f)
+                .SetDelay(0.13f)
+                .SetEase(Ease.OutBack)
+                .SetUpdate(true);
+        }
     }
 
     /// <summary>
@@ -159,8 +258,10 @@ public class MainMenuManager : MonoBehaviour
         if (isTransitioning) return;
 
         isTransitioning = true;
-        AnimateButtonClickProfessional(startButton);
-        PlaySound(buttonClickSound);
+        startPulseTween?.Kill();
+
+        if (UIAudioManager.Instance != null)
+            UIAudioManager.Instance.PlayButtonClick();
         Debug.Log("Start button clicked - Loading game...");
 
         // Disable buttons to prevent double-click
@@ -172,10 +273,33 @@ public class MainMenuManager : MonoBehaviour
             menuParticles.Emit(20);
         }
 
-        // Use the proper async loading system
+        // Launch surge animation
+        SetSharedLogoVisible(false, 0.18f);
+        if (bottomControls != null)
+        {
+            bottomControls.DOAnchorPos(bottomControlsRestPos + new Vector2(0f, -180f), 0.22f)
+                .SetEase(Ease.InQuad)
+                .SetUpdate(true);
+        }
+        if (topBar != null)
+        {
+            topBar.DOAnchorPos(topBarRestPos + new Vector2(0f, 140f), 0.22f)
+                .SetEase(Ease.InQuad)
+                .SetUpdate(true);
+        }
+        if (backgroundAnimator != null)
+        {
+            backgroundAnimator.SurgeToGameplay();
+        }
+
+        // Use the proper async loading system after brief launch surge
         if (sceneManager != null)
         {
-            sceneManager.LoadGameScene();
+            DOVirtual.DelayedCall(0.2f, () =>
+            {
+                if (sceneManager != null)
+                    sceneManager.LoadGameScene();
+            }).SetUpdate(true);
         }
         else
         {
@@ -187,32 +311,36 @@ public class MainMenuManager : MonoBehaviour
 
     private void OnSettingsButtonClicked()
     {
-        AnimateButtonClick(settingsButton);
-        PlaySound(buttonClickSound);
+        if (UIAudioManager.Instance != null)
+            UIAudioManager.Instance.PlayButtonClick();
         Debug.Log("Settings button clicked");
 
         ShowPanel(settingsPanel);
         HidePanel(mainMenuPanel);
+        SetSharedLogoVisible(false, 0.18f);
 
-        PlaySound(panelOpenSound);
+        if (UIAudioManager.Instance != null)
+            UIAudioManager.Instance.PlayPanelOpen();
     }
 
     private void OnCustomizationButtonClicked()
     {
-        AnimateButtonClick(customizationButton);
-        PlaySound(buttonClickSound);
+        if (UIAudioManager.Instance != null)
+            UIAudioManager.Instance.PlayButtonClick();
         Debug.Log("Customization button clicked");
 
         ShowPanel(customizationPanel);
         HidePanel(mainMenuPanel);
+        SetSharedLogoVisible(false, 0.18f);
 
-        PlaySound(panelOpenSound);
+        if (UIAudioManager.Instance != null)
+            UIAudioManager.Instance.PlayPanelOpen();
     }
 
     private void OnExitButtonClicked()
     {
-        AnimateButtonClick(exitButton);
-        PlaySound(buttonClickSound);
+        if (UIAudioManager.Instance != null)
+            UIAudioManager.Instance.PlayButtonClick();
         Debug.Log("Exit button clicked");
 
         // Show confirmation dialog (you can implement this later)
@@ -228,180 +356,106 @@ public class MainMenuManager : MonoBehaviour
     /// </summary>
     public void ReturnToMainMenu()
     {
-        PlaySound(buttonClickSound);
+        if (UIAudioManager.Instance != null)
+            UIAudioManager.Instance.PlayButtonClick();
         ShowMainMenu();
-        PlaySound(panelCloseSound);
+        if (UIAudioManager.Instance != null)
+            UIAudioManager.Instance.PlayPanelClose();
     }
 
     #endregion
 
     #region Helper Methods
 
-    private void ShowPanel(GameObject panel)
+    private void ShowPanel(GameObject panel, bool animateScaleAndSlide = true)
     {
-        if (panel != null)
+        if (panel == null) return;
+
+        panel.SetActive(true);
+
+        CanvasGroup canvasGroup = panel.GetComponent<CanvasGroup>();
+        if (canvasGroup == null)
+            canvasGroup = panel.AddComponent<CanvasGroup>();
+
+        RectTransform rectTransform = panel.GetComponent<RectTransform>();
+
+        // Kill any existing tweens on this panel
+        DOTween.Kill(canvasGroup);
+        if (rectTransform != null) DOTween.Kill(rectTransform);
+
+        canvasGroup.blocksRaycasts = true;
+        canvasGroup.interactable = true;
+        canvasGroup.alpha = 0f;
+        canvasGroup.DOFade(1f, panelFadeDuration).SetEase(Ease.OutQuad).SetUpdate(true);
+
+        if (animateScaleAndSlide && rectTransform != null)
         {
-            panel.SetActive(true);
-
-            // Get or add CanvasGroup for fade animation
-            CanvasGroup canvasGroup = panel.GetComponent<CanvasGroup>();
-            if (canvasGroup == null)
-                canvasGroup = panel.AddComponent<CanvasGroup>();
-
-            RectTransform rectTransform = panel.GetComponent<RectTransform>();
-
-            // Kill any existing tweens on this panel
-            DOTween.Kill(canvasGroup);
-            DOTween.Kill(rectTransform);
-
-            // Animate fade in
-            canvasGroup.alpha = 0f;
-            canvasGroup.DOFade(1f, panelFadeDuration).SetEase(panelEaseIn);
-
-            // Animate scale in (from small to normal)
-            if (rectTransform != null)
+            if (!modalRestPositions.TryGetValue(rectTransform, out Vector2 restPos))
             {
-                rectTransform.localScale = panelStartScale;
-                rectTransform.DOScale(Vector3.one, panelScaleDuration).SetEase(panelEaseIn);
+                restPos = rectTransform.anchoredPosition;
+                modalRestPositions[rectTransform] = restPos;
             }
+
+            rectTransform.anchoredPosition = restPos + new Vector2(0f, -40f);
+            rectTransform.localScale = panelStartScale;
+
+            rectTransform.DOAnchorPos(restPos, panelScaleDuration).SetEase(Ease.OutCubic).SetUpdate(true);
+            rectTransform.DOScale(Vector3.one, panelScaleDuration).SetEase(panelEaseIn).SetUpdate(true);
         }
     }
 
     private void HidePanel(GameObject panel)
     {
-        if (panel != null)
+        if (panel == null) return;
+
+        if (!panel.activeSelf)
         {
-            CanvasGroup canvasGroup = panel.GetComponent<CanvasGroup>();
-            if (canvasGroup == null)
-                canvasGroup = panel.AddComponent<CanvasGroup>();
+            return;
+        }
 
-            RectTransform rectTransform = panel.GetComponent<RectTransform>();
+        CanvasGroup canvasGroup = panel.GetComponent<CanvasGroup>();
+        if (canvasGroup == null)
+            canvasGroup = panel.AddComponent<CanvasGroup>();
 
-            // Kill any existing tweens
-            DOTween.Kill(canvasGroup);
-            DOTween.Kill(rectTransform);
+        RectTransform rectTransform = panel.GetComponent<RectTransform>();
 
-            // Animate fade out
-            canvasGroup.DOFade(0f, panelFadeDuration).SetEase(panelEaseOut);
+        DOTween.Kill(canvasGroup);
+        if (rectTransform != null) DOTween.Kill(rectTransform);
 
-            // Animate scale out (from normal to small)
-            if (rectTransform != null)
+        canvasGroup.blocksRaycasts = false;
+        canvasGroup.interactable = false;
+
+        canvasGroup.DOFade(0f, panelFadeDuration * 0.65f)
+            .SetEase(Ease.InQuad)
+            .SetUpdate(true)
+            .OnComplete(() =>
             {
-                rectTransform.DOScale(panelStartScale, panelScaleDuration)
-                    .SetEase(panelEaseOut)
-                    .OnComplete(() => panel.SetActive(false));
-            }
-            else
-            {
-                // If no RectTransform, just delay deactivation
-                DOVirtual.DelayedCall(panelFadeDuration, () => panel.SetActive(false));
-            }
-        }
-    }
+                if (panel != null)
+                    panel.SetActive(false);
+            });
 
-    /// <summary>
-    /// Add button hover effects (call this for each button you want to animate)
-    /// WARNING: Should NOT be called on mobile - EventTriggers interfere with touch!
-    /// </summary>
-    public void AddButtonHoverEffect(Button button)
-    {
-        if (button == null) return;
-
-#if UNITY_ANDROID || UNITY_IOS
-        Debug.LogWarning("[MainMenuManager] AddButtonHoverEffect called on mobile build! This will cause touch issues!");
-        return; // Don't add hover effects on mobile
-#endif
-
-        // Add event triggers for hover (desktop only)
-        UnityEngine.EventSystems.EventTrigger trigger = button.gameObject.GetComponent<UnityEngine.EventSystems.EventTrigger>();
-        if (trigger == null)
-            trigger = button.gameObject.AddComponent<UnityEngine.EventSystems.EventTrigger>();
-
-        // Pointer Enter (hover)
-        UnityEngine.EventSystems.EventTrigger.Entry entryEnter = new UnityEngine.EventSystems.EventTrigger.Entry();
-        entryEnter.eventID = UnityEngine.EventSystems.EventTriggerType.PointerEnter;
-        entryEnter.callback.AddListener((data) => { AnimateButtonHover(button, true); });
-        trigger.triggers.Add(entryEnter);
-
-        // Pointer Exit (unhover)
-        UnityEngine.EventSystems.EventTrigger.Entry entryExit = new UnityEngine.EventSystems.EventTrigger.Entry();
-        entryExit.eventID = UnityEngine.EventSystems.EventTriggerType.PointerExit;
-        entryExit.callback.AddListener((data) => { AnimateButtonHover(button, false); });
-        trigger.triggers.Add(entryExit);
-    }
-
-    private void AnimateButtonHover(Button button, bool hover)
-    {
-        if (button == null || !button.interactable) return;
-
-        RectTransform rectTransform = button.GetComponent<RectTransform>();
-        if (rectTransform == null) return;
-
-        // Kill existing tweens
-        DOTween.Kill(rectTransform);
-
-        // Play hover sound
-        if (hover && buttonHoverSound != null)
+        if (rectTransform != null && panel != mainMenuPanel)
         {
-            PlaySound(buttonHoverSound);
+            rectTransform.DOScale(panelStartScale, panelScaleDuration * 0.65f)
+                .SetEase(panelEaseOut)
+                .SetUpdate(true);
         }
-
-        // Animate scale with elastic effect
-        float targetScale = hover ? buttonHoverScale : 1f;
-        rectTransform.DOScale(targetScale, buttonScaleDuration)
-            .SetEase(hover ? Ease.OutElastic : Ease.InOutQuad);
     }
 
-    /// <summary>
-    /// Animate button click (scale down then up)
-    /// </summary>
-    public void AnimateButtonClick(Button button)
+    private void SetSharedLogoVisible(bool visible, float duration)
     {
-        if (button == null) return;
-
-        RectTransform rectTransform = button.GetComponent<RectTransform>();
-        if (rectTransform == null) return;
-
-        // Kill existing tweens
-        DOTween.Kill(rectTransform);
-
-        // Punch scale effect (like a click)
-        rectTransform.DOPunchScale(Vector3.one * 0.1f, buttonScaleDuration, 5, 0.5f);
-    }
-
-    /// <summary>
-    /// Professional button click animation with squeeze effect
-    /// </summary>
-    private void AnimateButtonClickProfessional(Button button)
-    {
-        if (button == null) return;
-
-        RectTransform rectTransform = button.GetComponent<RectTransform>();
-        if (rectTransform == null) return;
-
-        // Kill existing tweens
-        DOTween.Kill(rectTransform);
-
-        // Create sequence for smooth click animation
-        Sequence clickSequence = DOTween.Sequence();
-        clickSequence.Append(rectTransform.DOScale(buttonClickScale, buttonClickDuration)
-            .SetEase(Ease.OutQuad));
-        clickSequence.Append(rectTransform.DOScale(1f, buttonClickDuration)
-            .SetEase(Ease.OutBack));
-    }
-
-    private void PlaySound(AudioClip clip)
-    {
-        if (audioSource != null && clip != null)
-        {
-            audioSource.PlayOneShot(clip);
-        }
+        if (sharedLogoCanvasGroup == null) return;
+        DOTween.Kill(sharedLogoCanvasGroup);
+        sharedLogoCanvasGroup.DOFade(visible ? 1f : 0f, duration)
+            .SetEase(Ease.OutQuad)
+            .SetUpdate(true);
     }
 
     private void SetButtonsInteractable(bool interactable)
     {
         if (startButton != null) startButton.interactable = interactable;
         if (settingsButton != null) settingsButton.interactable = interactable;
+        if (topSettingsButton != null) topSettingsButton.interactable = interactable;
         if (customizationButton != null) customizationButton.interactable = interactable;
         if (exitButton != null) exitButton.interactable = interactable;
     }
@@ -413,39 +467,6 @@ public class MainMenuManager : MonoBehaviour
 #else
         Application.Quit();
 #endif
-    }
-
-    /// <summary>
-    /// Ensures an EventSystem exists for UI input (CRITICAL for touch to work!)
-    /// FIXED: Now uses InputSystemUIInputModule for New Input System
-    /// </summary>
-    private void EnsureEventSystem()
-    {
-        EventSystem eventSystem = FindFirstObjectByType<EventSystem>();
-
-        if (eventSystem == null)
-        {
-            Debug.LogWarning("[MainMenuManager] No EventSystem found! Creating one for touch input...");
-            GameObject eventSystemObj = new GameObject("EventSystem");
-            eventSystemObj.AddComponent<EventSystem>();
-            eventSystemObj.AddComponent<InputSystemUIInputModule>(); // NEW INPUT SYSTEM!
-            DontDestroyOnLoad(eventSystemObj);
-            Debug.Log("[MainMenuManager] EventSystem created with InputSystemUIInputModule!");
-        }
-        else
-        {
-            Debug.Log("[MainMenuManager] EventSystem found: " + eventSystem.gameObject.name);
-
-            // Check if it has the correct input module
-            if (eventSystem.GetComponent<InputSystemUIInputModule>() == null &&
-                eventSystem.GetComponent<StandaloneInputModule>() != null)
-            {
-                Debug.LogWarning("[MainMenuManager] EventSystem has OLD StandaloneInputModule! Replacing...");
-                Destroy(eventSystem.GetComponent<StandaloneInputModule>());
-                eventSystem.gameObject.AddComponent<InputSystemUIInputModule>();
-                Debug.Log("[MainMenuManager] InputSystemUIInputModule added!");
-            }
-        }
     }
 
     #endregion

@@ -1,8 +1,10 @@
 using UnityEngine;
 using TMPro;
+using System.Text;
 
 /// <summary>
 /// Manages the in-game HUD display including score, combo, and stats
+/// OPTIMIZED FOR MOBILE: Reduced GC allocations, cached strings, efficient updates
 /// </summary>
 public class GameplayHUD : MonoBehaviour
 {
@@ -25,10 +27,16 @@ public class GameplayHUD : MonoBehaviour
     [SerializeField] private float scorePunchScale = 1.2f;
     [SerializeField] private float punchDuration = 0.2f;
     
+    // Cached values to reduce GC
     private int currentDisplayedScore = 0;
     private float comboHideTimer = 0f;
     private Vector3 originalScoreScale;
     private Coroutine scorePunchCoroutine;
+    private StringBuilder stringBuilder = new StringBuilder(32);
+    private bool isSubscribed = false;
+    private int lastTotal = -1;
+    private int lastSuccess = -1;
+    private int lastFailed = -1;
     
     private void Start()
     {
@@ -38,15 +46,7 @@ public class GameplayHUD : MonoBehaviour
         }
         
         // Subscribe to ObstacleManager events
-        if (ObstacleManager.Instance != null)
-        {
-            ObstacleManager.Instance.OnScoreChanged += UpdateScore;
-            ObstacleManager.Instance.OnObstacleInteraction += OnObstacleInteraction;
-        }
-        else
-        {
-            Debug.LogWarning("[GameplayHUD] ObstacleManager.Instance is null at Start. Will retry in Update.");
-        }
+        SubscribeToEvents();
         
         // Initialize display
         UpdateScore(0);
@@ -58,48 +58,40 @@ public class GameplayHUD : MonoBehaviour
         }
     }
     
-    private void OnEnable()
+    private void SubscribeToEvents()
     {
-        // Subscribe when enabled
+        if (isSubscribed) return;
+        
         if (ObstacleManager.Instance != null)
         {
             ObstacleManager.Instance.OnScoreChanged += UpdateScore;
             ObstacleManager.Instance.OnObstacleInteraction += OnObstacleInteraction;
+            isSubscribed = true;
         }
+    }
+    
+    private void OnEnable()
+    {
+        SubscribeToEvents();
     }
     
     private void OnDisable()
     {
         // Unsubscribe when disabled
-        if (ObstacleManager.Instance != null)
+        if (isSubscribed && ObstacleManager.Instance != null)
         {
             ObstacleManager.Instance.OnScoreChanged -= UpdateScore;
             ObstacleManager.Instance.OnObstacleInteraction -= OnObstacleInteraction;
+            isSubscribed = false;
         }
     }
     
     private void Update()
     {
-        // Retry subscription if ObstacleManager wasn't ready at Start
-        if (ObstacleManager.Instance != null && ObstacleManager.Instance.OnScoreChanged != null)
+        // Retry subscription only once if not subscribed
+        if (!isSubscribed)
         {
-            // Check if we're not already subscribed by testing if our method is in the invocation list
-            var delegates = ObstacleManager.Instance.OnScoreChanged.GetInvocationList();
-            bool isSubscribed = false;
-            foreach (var d in delegates)
-            {
-                if (d.Method.Name == "UpdateScore" && d.Target == this)
-                {
-                    isSubscribed = true;
-                    break;
-                }
-            }
-            
-            if (!isSubscribed)
-            {
-                ObstacleManager.Instance.OnScoreChanged += UpdateScore;
-                ObstacleManager.Instance.OnObstacleInteraction += OnObstacleInteraction;
-            }
+            SubscribeToEvents();
         }
         
         // Handle combo panel auto-hide
@@ -112,7 +104,7 @@ public class GameplayHUD : MonoBehaviour
             }
         }
         
-        // Update stats if enabled
+        // Update stats if enabled (consider using InvokeRepeating for this)
         if (showStats && statsText != null)
         {
             UpdateStatsDisplay();
@@ -120,7 +112,7 @@ public class GameplayHUD : MonoBehaviour
     }
     
     /// <summary>
-    /// Update score display
+    /// Update score display (OPTIMIZED: Reuses StringBuilder)
     /// </summary>
     private void UpdateScore(int newScore)
     {
@@ -128,7 +120,11 @@ public class GameplayHUD : MonoBehaviour
         
         if (scoreText != null)
         {
-            scoreText.text = scorePrefix + newScore.ToString();
+            // Use StringBuilder to reduce GC allocations
+            stringBuilder.Clear();
+            stringBuilder.Append(scorePrefix);
+            stringBuilder.Append(newScore);
+            scoreText.text = stringBuilder.ToString();
             
             if (animateScoreChange && newScore > 0)
             {
@@ -180,14 +176,30 @@ public class GameplayHUD : MonoBehaviour
     }
     
     /// <summary>
-    /// Update stats display (optional debug info)
+    /// Update stats display (OPTIMIZED: Cached StringBuilder)
     /// </summary>
     private void UpdateStatsDisplay()
     {
         if (ObstacleManager.Instance == null || statsText == null) return;
         
         var stats = ObstacleManager.Instance.GetStats();
-        statsText.text = $"Total: {stats.total} | Success: {stats.success} | Failed: {stats.failed}";
+        if (stats.total == lastTotal && stats.success == lastSuccess && stats.failed == lastFailed)
+            return;
+
+        lastTotal = stats.total;
+        lastSuccess = stats.success;
+        lastFailed = stats.failed;
+        
+        // Use StringBuilder to avoid string allocation
+        stringBuilder.Clear();
+        stringBuilder.Append("Total: ");
+        stringBuilder.Append(stats.total);
+        stringBuilder.Append(" | Success: ");
+        stringBuilder.Append(stats.success);
+        stringBuilder.Append(" | Failed: ");
+        stringBuilder.Append(stats.failed);
+        
+        statsText.text = stringBuilder.ToString();
     }
     
     /// <summary>

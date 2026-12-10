@@ -31,6 +31,7 @@ public class UIAudioManager : MonoBehaviour
         if (instance == null)
         {
             instance = this;
+            transform.SetParent(null);
             DontDestroyOnLoad(gameObject);
         }
         else if (instance != this)
@@ -47,7 +48,7 @@ public class UIAudioManager : MonoBehaviour
         }
         
         audioSource.playOnAwake = false;
-        audioSource.volume = defaultVolume;
+        audioSource.volume = PlayerPrefs.GetFloat("SFXVolume", defaultVolume);
     }
     
     #region Public Methods

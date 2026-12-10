@@ -113,7 +113,7 @@ public class UIPanelAnimator : MonoBehaviour
         // Animate
         while (elapsed < animationDuration)
         {
-            elapsed += Time.deltaTime;
+            elapsed += Time.unscaledDeltaTime;
             float t = animationCurve.Evaluate(elapsed / animationDuration);
             
             switch (animationType)
@@ -170,7 +170,7 @@ public class UIPanelAnimator : MonoBehaviour
         // Animate (reverse)
         while (elapsed < animationDuration)
         {
-            elapsed += Time.deltaTime;
+            elapsed += Time.unscaledDeltaTime;
             float t = animationCurve.Evaluate(elapsed / animationDuration);
             
             switch (animationType)

@@ -141,6 +141,14 @@ public class MenuTransitionManager : MonoBehaviour
     #region Public API
     
     /// <summary>
+    /// Execute the default transition effect
+    /// </summary>
+    public Task TransitionAsync(string message = null)
+    {
+        return TransitionAsync(defaultTransition, message);
+    }
+
+    /// <summary>
     /// Execute a transition effect
     /// </summary>
     public async Task TransitionAsync(TransitionType type = TransitionType.Fade, string message = null)
@@ -277,6 +285,11 @@ public class MenuTransitionManager : MonoBehaviour
     private async Task WipeInAsync()
     {
         if (transitionOverlay == null) return;
+
+        if (useRadialWipe && radialWipeMaterial != null)
+        {
+            transitionOverlay.material = radialWipeMaterial;
+        }
         
         RectTransform rt = transitionOverlay.rectTransform;
         transitionOverlay.color = transitionColor;
@@ -311,6 +324,7 @@ public class MenuTransitionManager : MonoBehaviour
         // Reset
         rt.anchorMin = Vector2.zero;
         rt.anchorMax = Vector2.one;
+        transitionOverlay.material = null;
         transitionOverlay.raycastTarget = false;
     }
     

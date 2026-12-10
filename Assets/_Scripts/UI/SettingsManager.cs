@@ -3,6 +3,9 @@ using UnityEngine.UI;
 using TMPro;
 using UnityEngine.Audio;
 using DG.Tweening;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 /// <summary>
 /// Manages game settings (audio, graphics, controls)
@@ -93,14 +96,18 @@ public class SettingsManager : MonoBehaviour
 
     private void Start()
     {
-        // Enforce 60 FPS for smooth gameplay
-        Application.targetFrameRate = 60;
-
-        // Disable VSync to allow targetFrameRate to work (especially on mobile)
-        QualitySettings.vSyncCount = 0;
-
-        LoadSettings();
+        // FPS is now managed by GameInitializer (adaptive based on device tier)
+        // Populate dropdown before loading settings so saved value applies cleanly
         PopulateQualityDropdown();
+        LoadSettings();
+    }
+
+    private void OnDestroy()
+    {
+        if (Instance == this)
+        {
+            Instance = null;
+        }
     }
 
     #region Load/Save Settings
@@ -111,22 +118,22 @@ public class SettingsManager : MonoBehaviour
         float musicVolume = PlayerPrefs.GetFloat(MUSIC_VOLUME_KEY, 0.8f);
         float sfxVolume = PlayerPrefs.GetFloat(SFX_VOLUME_KEY, 1f);
 
-        if (musicVolumeSlider != null) musicVolumeSlider.value = musicVolume;
-        if (sfxVolumeSlider != null) sfxVolumeSlider.value = sfxVolume;
+        if (musicVolumeSlider != null) musicVolumeSlider.SetValueWithoutNotify(musicVolume);
+        if (sfxVolumeSlider != null) sfxVolumeSlider.SetValueWithoutNotify(sfxVolume);
 
         // Load graphics settings
         int quality = PlayerPrefs.GetInt(QUALITY_KEY, QualitySettings.GetQualityLevel());
 
-        if (qualityDropdown != null) qualityDropdown.value = quality;
+        if (qualityDropdown != null) qualityDropdown.SetValueWithoutNotify(quality);
 
         // Load control settings
         float sensitivity = PlayerPrefs.GetFloat(SENSITIVITY_KEY, 1f);
         bool invertY = PlayerPrefs.GetInt(INVERT_Y_KEY, 0) == 1;
         bool vibration = PlayerPrefs.GetInt(VIBRATION_KEY, 1) == 1;
 
-        if (sensitivitySlider != null) sensitivitySlider.value = sensitivity;
-        if (invertYToggle != null) invertYToggle.isOn = invertY;
-        if (vibrationToggle != null) vibrationToggle.isOn = vibration;
+        if (sensitivitySlider != null) sensitivitySlider.SetValueWithoutNotify(sensitivity);
+        if (invertYToggle != null) invertYToggle.SetIsOnWithoutNotify(invertY);
+        if (vibrationToggle != null) vibrationToggle.SetIsOnWithoutNotify(vibration);
 
         UpdateSensitivityText(sensitivity);
 
@@ -162,11 +169,16 @@ public class SettingsManager : MonoBehaviour
         float musicVolume = PlayerPrefs.GetFloat(MUSIC_VOLUME_KEY, 0.8f);
         float sfxVolume = PlayerPrefs.GetFloat(SFX_VOLUME_KEY, 1f);
 
-        // Update AudioManager if available
+        // Update AudioManager and UIAudioManager if available
         if (AudioManager.Instance != null)
         {
             AudioManager.Instance.SetMusicVolume(musicVolume);
             AudioManager.Instance.SetSFXVolume(sfxVolume);
+        }
+
+        if (UIAudioManager.Instance != null)
+        {
+            UIAudioManager.Instance.SetVolume(sfxVolume);
         }
 
         // If using AudioMixer
@@ -196,7 +208,7 @@ public class SettingsManager : MonoBehaviour
         qualityDropdown.ClearOptions();
         var options = new System.Collections.Generic.List<string>(QualitySettings.names);
         qualityDropdown.AddOptions(options);
-        qualityDropdown.value = QualitySettings.GetQualityLevel();
+        qualityDropdown.SetValueWithoutNotify(QualitySettings.GetQualityLevel());
     }
 
 
@@ -212,8 +224,12 @@ public class SettingsManager : MonoBehaviour
 
     private void ApplyGraphicsSettings()
     {
-        int quality = PlayerPrefs.GetInt(QUALITY_KEY, QualitySettings.GetQualityLevel());
-        QualitySettings.SetQualityLevel(quality);
+        // Only override GameInitializer's device-tier selection if the player explicitly chose a quality level
+        if (PlayerPrefs.HasKey(QUALITY_KEY))
+        {
+            int quality = Mathf.Clamp(PlayerPrefs.GetInt(QUALITY_KEY), 0, Mathf.Max(0, QualitySettings.names.Length - 1));
+            QualitySettings.SetQualityLevel(quality);
+        }
     }
 
     #endregion
@@ -234,10 +250,10 @@ public class SettingsManager : MonoBehaviour
     private void OnVibrationToggled(bool enabled)
     {
         PlayerPrefs.SetInt(VIBRATION_KEY, enabled ? 1 : 0);
-
-#if UNITY_ANDROID || UNITY_IOS
-        // Mobile vibration can be controlled here
-#endif
+        if (HapticFeedback.Instance != null)
+        {
+            HapticFeedback.Instance.SetVibrationEnabled(enabled);
+        }
     }
 
     private void UpdateSensitivityText(float value)
@@ -315,7 +331,11 @@ public class SettingsManager : MonoBehaviour
     {
         PlayerPrefs.SetInt(VIBRATION_KEY, enabled ? 1 : 0);
         if (vibrationToggle != null)
-            vibrationToggle.isOn = enabled;
+            vibrationToggle.SetIsOnWithoutNotify(enabled);
+        if (vibrationImageToggle != null && vibrationImageToggle.IsOn != enabled)
+            vibrationImageToggle.SetValue(enabled);
+        if (HapticFeedback.Instance != null)
+            HapticFeedback.Instance.SetVibrationEnabled(enabled);
     }
 
     #endregion
@@ -337,7 +357,14 @@ public class SettingsManager : MonoBehaviour
     /// </summary>
     public void ResetToDefaults()
     {
-        PlayerPrefs.DeleteAll();
+        PlayerPrefs.DeleteKey(MUSIC_VOLUME_KEY);
+        PlayerPrefs.DeleteKey(SFX_VOLUME_KEY);
+        PlayerPrefs.DeleteKey(QUALITY_KEY);
+        PlayerPrefs.DeleteKey(SENSITIVITY_KEY);
+        PlayerPrefs.DeleteKey(INVERT_Y_KEY);
+        PlayerPrefs.DeleteKey(VIBRATION_KEY);
+        PlayerPrefs.DeleteKey(GYRO_CONTROL_KEY);
+        PlayerPrefs.Save();
         LoadSettings();
         Debug.Log("Settings reset to defaults!");
     }
@@ -408,12 +435,29 @@ public class SettingsManager : MonoBehaviour
         PlayerPrefs.SetInt(GYRO_CONTROL_KEY, enabled ? 1 : 0);
         PlayerPrefs.Save();
 
-        // Enable/disable gyroscope
+        // Enable/disable gyroscope & accelerometer safely for active input backend
+#if ENABLE_INPUT_SYSTEM
+        if (UnityEngine.InputSystem.Gyroscope.current != null)
+        {
+            if (enabled)
+                InputSystem.EnableDevice(UnityEngine.InputSystem.Gyroscope.current);
+            else
+                InputSystem.DisableDevice(UnityEngine.InputSystem.Gyroscope.current);
+        }
+        if (UnityEngine.InputSystem.Accelerometer.current != null)
+        {
+            if (enabled)
+                InputSystem.EnableDevice(UnityEngine.InputSystem.Accelerometer.current);
+            else
+                InputSystem.DisableDevice(UnityEngine.InputSystem.Accelerometer.current);
+        }
+#elif ENABLE_LEGACY_INPUT_MANAGER
 #if UNITY_ANDROID || UNITY_IOS
         if (SystemInfo.supportsGyroscope)
         {
             Input.gyro.enabled = enabled;
         }
+#endif
 #endif
 
         Debug.Log("Gyro Control: " + enabled);
