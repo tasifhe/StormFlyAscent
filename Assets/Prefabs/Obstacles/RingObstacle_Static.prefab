@@ -62,6 +62,8 @@ MeshRenderer:
   m_RayTracingAccelStructBuildFlagsOverride: 0
   m_RayTracingAccelStructBuildFlags: 1
   m_SmallMeshCulling: 1
+  m_ForceMeshLod: -1
+  m_MeshLodSelectionBias: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -83,9 +85,11 @@ MeshRenderer:
   m_AutoUVMaxDistance: 0.5
   m_AutoUVMaxAngle: 89
   m_LightmapParameters: {fileID: 0}
+  m_GlobalIlluminationMeshLod: 0
   m_SortingLayerID: 0
   m_SortingLayer: 0
   m_SortingOrder: 0
+  m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
 --- !u!64 &1701600224188903338
 MeshCollider:
@@ -166,6 +170,7 @@ MonoBehaviour:
   failMaterial: {fileID: 2100000, guid: 655e867d1513ff64a9084ad027bdf6bd, type: 2}
   successSound: {fileID: 8300000, guid: ffb159a21c8a04135a5616979c828fab, type: 3}
   failSound: {fileID: 8300000, guid: 4b4dd7245f6104c8c8eb07ccf6b386ed, type: 3}
+  enableDebugLogs: 0
   accuracyThreshold: 0.4
   ringCenter: {fileID: 8412039787780105560}
   successParticles: {fileID: 5083916870580886258}
@@ -187,6 +192,8 @@ MonoBehaviour:
   moveSpeed: 2
   randomStartOffset: 1
   circularRadius: 2
+  maxUpdateDistance: 50
+  useLOD: 0
 --- !u!65 &4786085496923979940
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -215,13 +222,13 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 6277141774750336493}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 60610f3c0f1b8964db16499f8217b409, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  logAllCollisions: 1
-  drawDebugGizmos: 1
+  logAllCollisions: 0
+  drawDebugGizmos: 0
   gizmoColor: {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
 --- !u!1 &6920727078390843645
 GameObject:
@@ -340,6 +347,8 @@ MeshRenderer:
   m_RayTracingAccelStructBuildFlagsOverride: 0
   m_RayTracingAccelStructBuildFlags: 1
   m_SmallMeshCulling: 1
+  m_ForceMeshLod: -1
+  m_MeshLodSelectionBias: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -361,9 +370,11 @@ MeshRenderer:
   m_AutoUVMaxDistance: 0.5
   m_AutoUVMaxAngle: 89
   m_LightmapParameters: {fileID: 0}
+  m_GlobalIlluminationMeshLod: 0
   m_SortingLayerID: 0
   m_SortingLayer: 0
   m_SortingOrder: 0
+  m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
 --- !u!64 &4864917163250763210
 MeshCollider:
