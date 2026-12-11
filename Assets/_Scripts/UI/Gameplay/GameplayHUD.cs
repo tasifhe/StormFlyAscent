@@ -25,6 +25,16 @@ public class GameplayHUD : MonoBehaviour
     [SerializeField] private Color lifeActiveColor = new Color(1f, 0.35f, 0.45f, 1f);
     [SerializeField] private Color lifeLostColor = new Color(0.25f, 0.30f, 0.40f, 0.45f);
     [SerializeField] private TextMeshProUGUI coinsText;
+    [SerializeField] private GameObject shieldBadge;
+
+    [Header("Storm Surge Meter")]
+    [SerializeField] private GameObject stormMeterContainer;
+    [SerializeField] private Image stormMeterFill;
+    [SerializeField] private TextMeshProUGUI stormMeterLabel;
+
+    [Header("Screen Vignette Overlays")]
+    [SerializeField] private CanvasGroup damageFlashOverlay;
+    [SerializeField] private CanvasGroup surgeGlowOverlay;
 
     [Header("Floating Callouts")]
     [SerializeField] private TextMeshProUGUI feedbackPopupText;
@@ -76,6 +86,22 @@ public class GameplayHUD : MonoBehaviour
         UpdateLivesDisplay(animateLoss: false);
         UpdateCoinsDisplay();
 
+        if (ObstacleManager.Instance != null)
+        {
+            UpdateStormMeter(ObstacleManager.Instance.StormCharge, ObstacleManager.Instance.IsStormSurgeActive);
+            UpdateShieldBadge(ObstacleManager.Instance.HasStormShield);
+        }
+        else
+        {
+            UpdateStormMeter(0f, false);
+            UpdateShieldBadge(false);
+        }
+
+        if (damageFlashOverlay != null)
+            damageFlashOverlay.alpha = 0f;
+        if (surgeGlowOverlay != null)
+            surgeGlowOverlay.alpha = 0f;
+
         if (comboPanel != null)
             comboPanel.SetActive(false);
     }
@@ -87,6 +113,12 @@ public class GameplayHUD : MonoBehaviour
         ObstacleManager.Instance.OnScoreChanged += UpdateScore;
         ObstacleManager.Instance.OnObstacleInteraction += OnObstacleInteraction;
         ObstacleManager.Instance.OnPerfectPass += OnPerfectPass;
+        ObstacleManager.Instance.OnStormChargeChanged += UpdateStormMeter;
+        ObstacleManager.Instance.OnStormSurgeChanged += HandleStormSurgeChanged;
+        ObstacleManager.Instance.OnShieldChanged += UpdateShieldBadge;
+        ObstacleManager.Instance.OnLivesChanged += HandleLivesChanged;
+        ObstacleManager.Instance.OnCoinsChanged += HandleCoinsChanged;
+        ObstacleManager.Instance.OnSpecialCallout += ShowCallout;
         isSubscribed = true;
     }
 
@@ -102,6 +134,12 @@ public class GameplayHUD : MonoBehaviour
             ObstacleManager.Instance.OnScoreChanged -= UpdateScore;
             ObstacleManager.Instance.OnObstacleInteraction -= OnObstacleInteraction;
             ObstacleManager.Instance.OnPerfectPass -= OnPerfectPass;
+            ObstacleManager.Instance.OnStormChargeChanged -= UpdateStormMeter;
+            ObstacleManager.Instance.OnStormSurgeChanged -= HandleStormSurgeChanged;
+            ObstacleManager.Instance.OnShieldChanged -= UpdateShieldBadge;
+            ObstacleManager.Instance.OnLivesChanged -= HandleLivesChanged;
+            ObstacleManager.Instance.OnCoinsChanged -= HandleCoinsChanged;
+            ObstacleManager.Instance.OnSpecialCallout -= ShowCallout;
             isSubscribed = false;
         }
     }
@@ -111,6 +149,9 @@ public class GameplayHUD : MonoBehaviour
         popupSequence?.Kill();
         if (scoreText != null) DOTween.Kill(scoreText.transform);
         if (comboPanel != null) DOTween.Kill(comboPanel.transform);
+        if (damageFlashOverlay != null) DOTween.Kill(damageFlashOverlay);
+        if (surgeGlowOverlay != null) DOTween.Kill(surgeGlowOverlay);
+        if (shieldBadge != null) DOTween.Kill(shieldBadge.transform);
         if (feedbackPopupText != null)
         {
             DOTween.Kill(feedbackPopupText);
@@ -180,7 +221,11 @@ public class GameplayHUD : MonoBehaviour
         {
             UpdateComboDisplay();
             UpdateLivesDisplay(animateLoss: true);
-            ShowCallout("BORDER HIT!", failCalloutColor);
+            if (ObstacleManager.Instance != null && ObstacleManager.Instance.RemainingLives < lastRemainingLives)
+            {
+                ShowCallout("BORDER HIT!", failCalloutColor);
+                PulseDamageVignette();
+            }
         }
     }
 
@@ -214,15 +259,93 @@ public class GameplayHUD : MonoBehaviour
         }
     }
 
+    private void HandleLivesChanged(int remaining, int max)
+    {
+        UpdateLivesDisplay(animateLoss: remaining < lastRemainingLives);
+    }
+
+    private void HandleCoinsChanged(int sessionCoins)
+    {
+        if (coinsText != null)
+            coinsText.text = sessionCoins.ToString("N0");
+    }
+
+    private void UpdateShieldBadge(bool hasShield)
+    {
+        if (shieldBadge == null) return;
+        shieldBadge.SetActive(hasShield);
+        if (hasShield)
+        {
+            DOTween.Kill(shieldBadge.transform);
+            shieldBadge.transform.localScale = Vector3.one;
+            shieldBadge.transform.DOPunchScale(Vector3.one * 0.16f, 0.28f, 6, 0.5f).SetLink(gameObject);
+        }
+    }
+
+    private void UpdateStormMeter(float charge, bool isSurgeActive)
+    {
+        if (stormMeterContainer != null && !stormMeterContainer.activeSelf)
+            stormMeterContainer.SetActive(true);
+
+        if (stormMeterFill != null)
+        {
+            stormMeterFill.fillAmount = Mathf.Clamp01(charge);
+            stormMeterFill.color = isSurgeActive
+                ? new Color(1f, 0.78f, 0.16f, 1f)
+                : new Color(0.22f, 0.88f, 1f, 1f);
+        }
+
+        if (stormMeterLabel != null)
+        {
+            stormMeterLabel.text = isSurgeActive ? "SURGE x2!" : "STORM";
+        }
+    }
+
+    private void HandleStormSurgeChanged(bool isSurgeActive)
+    {
+        UpdateStormMeter(ObstacleManager.Instance != null ? ObstacleManager.Instance.StormCharge : (isSurgeActive ? 1f : 0f), isSurgeActive);
+
+        if (surgeGlowOverlay != null)
+        {
+            DOTween.Kill(surgeGlowOverlay);
+            if (isSurgeActive)
+            {
+                surgeGlowOverlay.alpha = 0.22f;
+                surgeGlowOverlay.DOFade(0.45f, 0.45f)
+                    .SetLoops(-1, LoopType.Yoyo)
+                    .SetEase(Ease.InOutSine)
+                    .SetLink(gameObject);
+            }
+            else
+            {
+                surgeGlowOverlay.DOFade(0f, 0.25f).SetLink(gameObject);
+            }
+        }
+    }
+
+    private void PulseDamageVignette()
+    {
+        if (damageFlashOverlay == null) return;
+        DOTween.Kill(damageFlashOverlay);
+        damageFlashOverlay.alpha = 0.45f;
+        damageFlashOverlay.DOFade(0f, 0.28f).SetEase(Ease.OutQuad).SetUpdate(true).SetLink(gameObject);
+    }
+
     private void UpdateLivesDisplay(bool animateLoss)
     {
         if (lifeIcons == null || lifeIcons.Length == 0 || ObstacleManager.Instance == null) return;
 
         int remaining = ObstacleManager.Instance.RemainingLives;
+        int maxAllowed = ObstacleManager.Instance.MaxFailures;
         for (int i = 0; i < lifeIcons.Length; i++)
         {
             Image heart = lifeIcons[i];
             if (heart == null) continue;
+
+            bool withinCapacity = i < maxAllowed;
+            if (heart.gameObject.activeSelf != withinCapacity)
+                heart.gameObject.SetActive(withinCapacity);
+            if (!withinCapacity) continue;
 
             bool isAlive = i < remaining;
             heart.color = isAlive ? lifeActiveColor : lifeLostColor;

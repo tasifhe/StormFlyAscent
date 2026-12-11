@@ -296,7 +296,10 @@ public class CustomizationManager : MonoBehaviour
 
         if (selectedBirdDescription != null)
         {
-            selectedBirdDescription.text = skin.description;
+            if (!string.IsNullOrEmpty(skin.perkSummary))
+                selectedBirdDescription.text = $"{skin.description}\n<color=#FFD84D>PERK: {skin.perkSummary}</color>";
+            else
+                selectedBirdDescription.text = skin.description;
         }
 
         AnimateStatBar(speedFillBar, skin.speedStat);
@@ -438,6 +441,13 @@ public class CustomizationManager : MonoBehaviour
         return PlayerPrefs.GetString(EQUIPPED_SKIN_KEY, "");
     }
 
+    public static bool IsSkinUnlocked(string skinName)
+    {
+        if (string.IsNullOrEmpty(skinName))
+            return false;
+        return PlayerPrefs.GetInt("Skin_" + skinName + "_Unlocked", 0) == 1;
+    }
+
     #endregion
 
     #region Currency Management
@@ -459,6 +469,11 @@ public class CustomizationManager : MonoBehaviour
         {
             coinsText.text = GetPlayerCoins().ToString("N0");
         }
+    }
+
+    public static int GetTotalCoins()
+    {
+        return PlayerPrefs.GetInt(COINS_KEY, 0);
     }
 
     public static void AddCoins(int amount)

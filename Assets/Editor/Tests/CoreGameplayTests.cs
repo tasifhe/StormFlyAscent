@@ -235,5 +235,110 @@ namespace StormFlyAscent.Tests.EditMode
 
             Assert.DoesNotThrow(() => pool.Return(instance));
         }
+
+        [Test]
+        public void ObstacleManager_StormSurgeChargesActivatesAndShieldSavesLife()
+        {
+            ObstacleManager manager = Track(new GameObject("ObstacleManager")).AddComponent<ObstacleManager>();
+            RingObstacle ring = Track(new GameObject("Ring")).AddComponent<RingObstacle>();
+            ring.pointValue = 10;
+            manager.maxFailures = 3;
+            manager.ApplyBirdPerk(BirdPerkType.StartWithShield);
+
+            Assert.IsTrue(manager.HasStormShield);
+            int startLives = manager.RemainingLives;
+
+            // First failure consumes shield instead of losing a life
+            manager.OnObstaclePassed(ring, false);
+            Assert.IsFalse(manager.HasStormShield);
+            Assert.AreEqual(startLives, manager.RemainingLives);
+
+            // Second failure loses a life cleanly
+            manager.OnObstaclePassed(ring, false);
+            Assert.AreEqual(startLives - 1, manager.RemainingLives);
+
+            // Storm charge accumulates and triggers Storm Surge (2x score) at 1.0
+            manager.AddStormCharge(0.5f);
+            Assert.IsFalse(manager.IsStormSurgeActive);
+            Assert.AreEqual(0.5f, manager.StormCharge, 0.001f);
+
+            manager.AddStormCharge(0.5f);
+            Assert.IsTrue(manager.IsStormSurgeActive);
+            Assert.AreEqual(1f, manager.StormCharge, 0.001f);
+
+            int beforeScore = manager.GetStats().score;
+            manager.OnObstaclePassed(ring, true);
+            Assert.AreEqual(beforeScore + 20, manager.GetStats().score);
+        }
+
+        [Test]
+        public void ObstacleManager_PentatonicPitchMonotonicallyIncreases()
+        {
+            float prev = ObstacleManager.GetPentatonicPitch(0);
+            Assert.AreEqual(1f, prev, 0.0001f);
+
+            for (int step = 1; step <= 8; step++)
+            {
+                float current = ObstacleManager.GetPentatonicPitch(step);
+                Assert.Greater(current, prev);
+                prev = current;
+            }
+
+            Assert.AreEqual(ObstacleManager.GetPentatonicPitch(8), ObstacleManager.GetPentatonicPitch(20), 0.0001f);
+        }
+
+        [Test]
+        public void ObstacleManager_CollectCoinAndRestoreHeartUpdateState()
+        {
+            ObstacleManager manager = Track(new GameObject("ObstacleManager")).AddComponent<ObstacleManager>();
+            RingObstacle ring = Track(new GameObject("Ring")).AddComponent<RingObstacle>();
+            manager.maxFailures = 5;
+            manager.ApplyBirdPerk(BirdPerkType.ExtraHeart);
+            Assert.AreEqual(6, manager.MaxFailures);
+
+            manager.CollectCoin(3);
+            Assert.AreEqual(3, manager.SessionCoinsEarned);
+            Assert.AreEqual(15, manager.GetStats().score);
+            Assert.Greater(manager.StormCharge, 0f);
+
+            // Lose 1 heart then restore it via HeartRestore logic
+            manager.OnObstaclePassed(ring, false);
+            Assert.AreEqual(5, manager.RemainingLives);
+            manager.RestoreHeart();
+            Assert.AreEqual(6, manager.RemainingLives);
+
+            // Restoring at full lives must stay clamped at MaxFailures
+            manager.RestoreHeart();
+            Assert.AreEqual(6, manager.RemainingLives);
+        }
+
+        [Test]
+        public void CoreMovementController_ShapeInputAppliesDeadZoneNormalizationAndCurve()
+        {
+            // Inside deadzone zeroes out micro drift
+            Assert.AreEqual(Vector2.zero, CoreMovementController.ShapeInput(new Vector2(0.04f, -0.04f), 0.07f, 1.35f));
+
+            // Full diagonal input (1, 1) normalizes cleanly to magnitude 1 (no 1.41x diagonal boost)
+            Vector2 diag = CoreMovementController.ShapeInput(new Vector2(1f, 1f), 0.07f, 1.35f);
+            Assert.AreEqual(1f, diag.magnitude, 0.001f);
+            Assert.AreEqual(diag.x, diag.y, 0.001f);
+
+            // Mid deflection yields softer center response than linear (< 0.5)
+            Vector2 half = CoreMovementController.ShapeInput(new Vector2(0.5f, 0f), 0.07f, 1.35f);
+            Assert.Greater(half.x, 0f);
+            Assert.Less(half.x, 0.5f);
+        }
+
+        [Test]
+        public void CoreMovementController_LaunchRampStartsGentleAndReachesFullSpeed()
+        {
+            Assert.AreEqual(0.6f, CoreMovementController.EvaluateLaunchFactor(0f, 0.6f, 1.6f), 0.001f);
+
+            float mid = CoreMovementController.EvaluateLaunchFactor(0.8f, 0.6f, 1.6f);
+            Assert.AreEqual(0.8f, mid, 0.001f);
+
+            Assert.AreEqual(1f, CoreMovementController.EvaluateLaunchFactor(1.6f, 0.6f, 1.6f), 0.001f);
+            Assert.AreEqual(1f, CoreMovementController.EvaluateLaunchFactor(5f, 0.6f, 1.6f), 0.001f);
+        }
     }
 }

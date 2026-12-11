@@ -1,6 +1,6 @@
 ﻿<Solution>
-  <Project Path="Animancer.FSM.csproj" />
   <Project Path="Assembly-CSharp-Editor.csproj" />
+  <Project Path="Animancer.FSM.csproj" />
   <Project Path="Dreamteck.Forever.Editor.csproj" />
   <Project Path="Assembly-CSharp.csproj" />
   <Project Path="Animancer.csproj" />

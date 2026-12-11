@@ -7,28 +7,30 @@ public class CoreCameraController : MonoBehaviour
     [SerializeField] private Transform playerTransform;
 
     [Header("Position Settings")]
-    [SerializeField] private float positionSmoothSpeed = 6f;
-    [SerializeField] private float verticalFollowWeight = 0.45f;
-    [SerializeField] private float maxVerticalDelta = 2.5f;
+    [SerializeField] private float positionSmoothSpeed = 9f;
+    [SerializeField] private float horizontalFollowWeight = 0.82f;
+    [SerializeField] private float verticalFollowWeight = 0.78f;
+    [SerializeField] private float maxVerticalDelta = 4.2f;
     [SerializeField] private Vector3 offset = Vector3.zero;
 
     [Header("Rotation & Banking")]
     [SerializeField] private bool enableRotation = true;
-    [SerializeField] private float rotationSmoothSpeed = 6f;
-    [SerializeField] private float horizontalRotationAmount = 5f;
-    [SerializeField] private float verticalRotationAmount = 5f;
+    [SerializeField] private float rotationSmoothSpeed = 8f;
+    [SerializeField] private float horizontalRotationAmount = 3.5f;
+    [SerializeField] private float verticalRotationAmount = 3.0f;
     [SerializeField] private float maxHorizontalRotation = 45f;
     [SerializeField] private float maxVerticalRotation = 45f;
-    [SerializeField] private float cameraRollAngle = 3.5f;
+    [SerializeField] private float cameraRollAngle = 4.0f;
 
     [Header("Speed FOV Juice")]
     [SerializeField] private float maxBoostFOVBonus = 8f;
-    [SerializeField] private float fovSmoothSpeed = 6f;
+    [SerializeField] private float fovSmoothSpeed = 7f;
 
     private CoreMovementController movementController;
     private Camera targetCamera;
     private float initialCameraY;
-    private float baseFOV = 90f;
+    private float initialPlayerY;
+    private float baseFOV = 74f;
 
     private void Awake()
     {
@@ -39,6 +41,9 @@ public class CoreCameraController : MonoBehaviour
 
     private void Start()
     {
+        if (playerTransform != null)
+            initialPlayerY = playerTransform.localPosition.y;
+
         if (cameraHolder != null)
         {
             initialCameraY = cameraHolder.localPosition.y;
@@ -54,10 +59,14 @@ public class CoreCameraController : MonoBehaviour
 
         float posT = 1f - Mathf.Exp(-positionSmoothSpeed * Time.deltaTime);
         Vector3 targetPosition = cameraHolder.localPosition;
-        targetPosition.x = Mathf.Lerp(cameraHolder.localPosition.x, playerTransform.localPosition.x + offset.x, posT);
+        targetPosition.x = Mathf.Lerp(
+            cameraHolder.localPosition.x,
+            playerTransform.localPosition.x * horizontalFollowWeight + offset.x,
+            posT
+        );
 
         float desiredY = initialCameraY + Mathf.Clamp(
-            (playerTransform.localPosition.y - 2.5f) * verticalFollowWeight,
+            (playerTransform.localPosition.y - initialPlayerY) * verticalFollowWeight,
             -maxVerticalDelta,
             maxVerticalDelta
         );

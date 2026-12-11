@@ -21,6 +21,13 @@ public class GameOverUI : MonoBehaviour
     [SerializeField] private TextMeshProUGUI coinsEarnedText;
     [SerializeField] private GameObject newBestBadge;
 
+    [Header("Next Bird Progress")]
+    [SerializeField] private BirdCatalog birdCatalog;
+    [SerializeField] private GameObject nextBirdContainer;
+    [SerializeField] private Image nextBirdPortrait;
+    [SerializeField] private Image nextBirdProgressFill;
+    [SerializeField] private TextMeshProUGUI nextBirdStatusText;
+
     [Header("Buttons")]
     [SerializeField] private Button restartButton;
     [SerializeField] private Button mainMenuButton;
@@ -81,6 +88,7 @@ public class GameOverUI : MonoBehaviour
         if (canvasGroup != null) DOTween.Kill(canvasGroup);
         if (highScoreText != null) DOTween.Kill(highScoreText.transform);
         if (newBestBadge != null) DOTween.Kill(newBestBadge.transform);
+        if (nextBirdProgressFill != null) DOTween.Kill(nextBirdProgressFill);
         if (restartButton != null) DOTween.Kill(restartButton.transform);
         if (mainMenuButton != null) DOTween.Kill(mainMenuButton.transform);
     }
@@ -181,6 +189,8 @@ public class GameOverUI : MonoBehaviour
                 gameOverText.text = isNewBest ? "NEW RECORD!" : "FLIGHT OVER";
         }
 
+        UpdateNextBirdProgress();
+
         if (restartButton != null)
         {
             restartButton.transform.localScale = Vector3.zero;
@@ -191,6 +201,53 @@ public class GameOverUI : MonoBehaviour
         {
             mainMenuButton.transform.localScale = Vector3.zero;
             activeSequence.Join(mainMenuButton.transform.DOScale(1f, 0.28f).SetEase(Ease.OutBack).SetDelay(0.08f).SetUpdate(true).SetLink(gameObject));
+        }
+    }
+
+    private void UpdateNextBirdProgress()
+    {
+        if (nextBirdContainer == null)
+            return;
+
+        BirdSkin nextBird = birdCatalog != null ? birdCatalog.GetNextLockedBird() : null;
+        if (nextBird == null)
+        {
+            nextBirdContainer.SetActive(false);
+            return;
+        }
+
+        nextBirdContainer.SetActive(true);
+        if (nextBirdPortrait != null && nextBird.previewImage != null)
+            nextBirdPortrait.sprite = nextBird.previewImage;
+
+        int currentCoins = CustomizationManager.GetTotalCoins();
+        float progress = nextBird.cost > 0 ? Mathf.Clamp01((float)currentCoins / nextBird.cost) : 1f;
+        int remaining = Mathf.Max(0, nextBird.cost - currentCoins);
+        string birdName = (!string.IsNullOrEmpty(nextBird.shortName) ? nextBird.shortName : nextBird.skinName).ToUpperInvariant();
+
+        if (nextBirdStatusText != null)
+        {
+            if (remaining <= 0)
+            {
+                nextBirdStatusText.text = $"READY TO UNLOCK {birdName}!";
+                nextBirdStatusText.color = new Color(0.27f, 1f, 0.54f, 1f);
+            }
+            else
+            {
+                nextBirdStatusText.text = $"{remaining} MORE COINS FOR {birdName}!";
+                nextBirdStatusText.color = new Color(1f, 0.847f, 0.302f, 1f);
+            }
+        }
+
+        if (nextBirdProgressFill != null)
+        {
+            nextBirdProgressFill.fillAmount = 0f;
+            activeSequence.Join(
+                nextBirdProgressFill.DOFillAmount(progress, 0.65f)
+                    .SetEase(Ease.OutCubic)
+                    .SetUpdate(true)
+                    .SetLink(gameObject)
+            );
         }
     }
 

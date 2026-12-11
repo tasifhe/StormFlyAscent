@@ -83,8 +83,11 @@ public abstract class ObstacleBase : MonoBehaviour
     /// </summary>
     protected abstract void HandlePlayerInteraction(GameObject player);
 
+    protected virtual int GetBonusCoins() => 0;
+    protected virtual float GetChargeScale() => 1f;
+
     /// <summary>
-    /// Play success feedback with optional rising streak pitch and perfect-pass juice
+    /// Play success feedback with musical pentatonic streak chimes and perfect-pass juice.
     /// </summary>
     protected virtual void OnSuccess(bool isPerfect = false)
     {
@@ -99,7 +102,7 @@ public abstract class ObstacleBase : MonoBehaviour
         }
 
         int streak = ObstacleManager.Instance != null ? ObstacleManager.Instance.ConsecutiveSuccesses : 0;
-        float pitch = 1f + Mathf.Min(streak, 8) * 0.06f;
+        float pitch = ObstacleManager.GetPentatonicPitch(streak);
         PlayObstacleSound(successSound, pitch);
 
         if (HapticFeedback.Instance != null)
@@ -113,7 +116,7 @@ public abstract class ObstacleBase : MonoBehaviour
         // Notify scoring system
         if (ObstacleManager.Instance != null)
         {
-            ObstacleManager.Instance.OnObstaclePassed(this, true, isPerfect);
+            ObstacleManager.Instance.OnObstaclePassed(this, true, isPerfect, GetBonusCoins(), GetChargeScale());
         }
         else
         {

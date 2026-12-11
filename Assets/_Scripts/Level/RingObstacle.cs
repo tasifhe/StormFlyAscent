@@ -5,7 +5,20 @@ using UnityEngine;
 /// </summary>
 public class RingObstacle : ObstacleBase
 {
+    public enum RingType
+    {
+        Standard,
+        TurboWind,
+        RiskGold,
+        HeartRestore
+    }
+
+    private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+    private static readonly int ColorId = Shader.PropertyToID("_Color");
+    private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+
     [Header("Ring Settings")]
+    [SerializeField] private RingType ringType = RingType.Standard;
     [Tooltip("How accurate player needs to be (0-1, higher = stricter / closer to center)")]
     [Range(0.1f, 1f)]
     public float accuracyThreshold = 0.7f;
@@ -17,6 +30,8 @@ public class RingObstacle : ObstacleBase
     [Tooltip("Center point of the ring")]
     [SerializeField] private Transform ringCenter;
 
+    public RingType CurrentRingType => ringType;
+
     [Header("Visual Effects")]
     [SerializeField] private ParticleSystem successParticles;
     [SerializeField] private GameObject successVfxPrefab;
@@ -26,6 +41,13 @@ public class RingObstacle : ObstacleBase
     private Vector3 entryPosition;
     private bool hitBorder = false; // Track if player hit the ring border
     private Collider triggerCollider;
+    private MeshRenderer[] meshRenderers;
+    private MaterialPropertyBlock colorBlock;
+    private Vector3 baseLocalScale = Vector3.one;
+    private bool baseScaleCached = false;
+    private int bonusCoins = 0;
+    private float chargeScale = 1f;
+    private CoreMovementController cachedMovement;
 
     protected override void Awake()
     {
@@ -35,6 +57,11 @@ public class RingObstacle : ObstacleBase
         {
             ringCenter = transform;
         }
+
+        baseLocalScale = transform.localScale;
+        baseScaleCached = true;
+        meshRenderers = GetComponentsInChildren<MeshRenderer>(true);
+        colorBlock = new MaterialPropertyBlock();
 
         triggerCollider = GetComponent<Collider>();
         if (triggerCollider == null || !triggerCollider.isTrigger)
@@ -49,14 +76,101 @@ public class RingObstacle : ObstacleBase
                 }
             }
         }
+
+        ConfigureRingType(ringType);
     }
 
+    public void ConfigureRingType(RingType type)
+    {
+        ringType = type;
+
+        if (!baseScaleCached)
+        {
+            baseLocalScale = transform.localScale;
+            baseScaleCached = true;
+        }
+        if (meshRenderers == null)
+            meshRenderers = GetComponentsInChildren<MeshRenderer>(true);
+        if (colorBlock == null)
+            colorBlock = new MaterialPropertyBlock();
+
+        Color baseColor;
+        Color emissionColor;
+        float scaleMult = 1f;
+
+        switch (type)
+        {
+            case RingType.TurboWind:
+                baseColor = new Color(0.12f, 0.92f, 1f, 1f);
+                emissionColor = baseColor * 0.65f;
+                pointValue = 15;
+                bonusCoins = 0;
+                chargeScale = 1.25f;
+                scaleMult = 1f;
+                break;
+
+            case RingType.RiskGold:
+                baseColor = new Color(0.78f, 0.29f, 1f, 1f);
+                emissionColor = baseColor * 0.70f;
+                pointValue = 25;
+                bonusCoins = 2;
+                chargeScale = 2.0f;
+                scaleMult = 0.88f;
+                break;
+
+            case RingType.HeartRestore:
+                baseColor = new Color(0.23f, 1f, 0.48f, 1f);
+                emissionColor = baseColor * 0.65f;
+                pointValue = 15;
+                bonusCoins = 0;
+                chargeScale = 1.0f;
+                scaleMult = 1.05f;
+                break;
+
+            case RingType.Standard:
+            default:
+                baseColor = new Color(1f, 0.82f, 0.16f, 1f);
+                emissionColor = baseColor * 0.40f;
+                pointValue = 10;
+                bonusCoins = 0;
+                chargeScale = 1.0f;
+                scaleMult = 1f;
+                break;
+        }
+
+        transform.localScale = baseLocalScale * scaleMult;
+
+        for (int i = 0; i < meshRenderers.Length; i++)
+        {
+            MeshRenderer mr = meshRenderers[i];
+            if (mr == null) continue;
+
+            mr.GetPropertyBlock(colorBlock);
+            colorBlock.SetColor(BaseColorId, baseColor);
+            colorBlock.SetColor(ColorId, baseColor);
+            colorBlock.SetColor(EmissionColorId, emissionColor);
+            mr.SetPropertyBlock(colorBlock);
+        }
+    }
+
+    protected override int GetBonusCoins() => bonusCoins;
+    protected override float GetChargeScale() => chargeScale;
+
     /// <summary>
-    /// Called by RingBorderCollider when player hits the ring border
+    /// Called by RingBorderCollider when player hits the ring border.
+    /// During Storm Surge, border hits smash through cleanly as a bonus pass!
     /// </summary>
     public void OnBorderHit(GameObject player)
     {
         if (hasBeenTriggered) return; // Already processed
+
+        if (ObstacleManager.Instance != null && ObstacleManager.Instance.IsStormSurgeActive)
+        {
+            hasBeenTriggered = true;
+            OnSuccess(true);
+            PlaySuccessEffect();
+            return;
+        }
 
         if (enableDebugLogs)
             Debug.Log($"[RingObstacle] ❌ BORDER HIT detected! Player hit the ring frame.");
@@ -188,7 +302,11 @@ public class RingObstacle : ObstacleBase
 
         if (accuracyScore >= accuracyThreshold)
         {
-            bool isPerfect = accuracyScore >= perfectThreshold;
+            float effectivePerfect = perfectThreshold;
+            if (ObstacleManager.Instance != null && ObstacleManager.Instance.ActiveBirdPerk == BirdPerkType.WiderPerfectWindow)
+                effectivePerfect = Mathf.Min(perfectThreshold, 0.72f);
+
+            bool isPerfect = accuracyScore >= effectivePerfect;
             if (enableDebugLogs)
                 Debug.Log($"[RingObstacle] ✓✓✓ SUCCESS! (Perfect={isPerfect}) Calling OnSuccess() ✓✓✓");
             OnSuccess(isPerfect);
@@ -203,6 +321,32 @@ public class RingObstacle : ObstacleBase
 
         if (enableDebugLogs)
             Debug.Log($"[RingObstacle] === CheckRingAccuracy END ===");
+    }
+
+    protected override void OnSuccess(bool isPerfect = false)
+    {
+        base.OnSuccess(isPerfect);
+
+        if (ObstacleManager.Instance == null)
+            return;
+
+        switch (ringType)
+        {
+            case RingType.TurboWind:
+                if (cachedMovement == null)
+                    cachedMovement = FindFirstObjectByType<CoreMovementController>();
+                cachedMovement?.TriggerRingBoost(true);
+                ObstacleManager.Instance.TriggerSpecialCallout("TURBO WIND!", new Color(0.12f, 0.92f, 1f, 1f));
+                break;
+
+            case RingType.RiskGold:
+                ObstacleManager.Instance.TriggerSpecialCallout("3x COIN RING!", new Color(0.84f, 0.44f, 1f, 1f));
+                break;
+
+            case RingType.HeartRestore:
+                ObstacleManager.Instance.RestoreHeart();
+                break;
+        }
     }
 
     private void PlaySuccessEffect()

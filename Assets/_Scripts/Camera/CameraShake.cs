@@ -29,7 +29,7 @@ public class CameraShake : MonoBehaviour
         }
         else
         {
-            Destroy(gameObject);
+            Destroy(this);
             return;
         }
 
@@ -60,6 +60,14 @@ public class CameraShake : MonoBehaviour
     private void OnDisable()
     {
         StopShake();
+    }
+
+    private void OnDestroy()
+    {
+        if (Instance == this)
+        {
+            Instance = null;
+        }
     }
 
     /// <summary>

@@ -51,34 +51,75 @@ public class ObstacleSpawnerSimple : MonoBehaviour
     public ObstacleConfig[] obstacleConfigs;
 
     [Header("Spawn & Reachability Bounds")]
-    public int minObstaclesPerSegment = 4;
-    public int maxObstaclesPerSegment = 6;
+    public int minObstaclesPerSegment = 3;
+    public int maxObstaclesPerSegment = 5;
     public Vector2 lateralOffsetRange = new Vector2(-3.5f, 3.5f);
     public Vector2 verticalOffsetRange = new Vector2(-0.5f, 5.5f);
-    public float maxStepLateral = 4.5f;
-    public float maxStepVertical = 3.0f;
+    public float maxStepLateral = 3.8f;
+    public float maxStepVertical = 2.6f;
 
     [Header("Difficulty Scaling")]
     public bool scaleDifficulty = true;
     public float difficultyScaleRate = 0.1f;
+
+    [Header("Coin Arcs & Special Rings")]
+    public GameObject coinPickupPrefab;
+    public int coinsPerArc = 3;
+    public bool enableColorRings = true;
 
     [Header("Hierarchy & Debug")]
     public Transform obstaclesParent;
     [SerializeField] private bool enableDebugLogs = false;
 
     private readonly List<GameObject> spawnedObstacles = new List<GameObject>();
+    private readonly HashSet<LevelSegment> processedSegments = new HashSet<LevelSegment>();
+    private Coroutine pollRoutine;
     private float totalWeight = 0f;
     private int segmentsGenerated = 0;
     private Vector2 lastOffset = new Vector2(0f, 2.5f);
+    private Vector3 lastSpawnedRingPosition;
+    private bool hasLastRingPos = false;
+    private bool spawnedHeartThisSegment = false;
 
     private void OnEnable()
     {
         LevelGenerator.onSegmentCreated += OnSegmentCreated;
+        pollRoutine = StartCoroutine(PollSegments());
     }
 
     private void OnDisable()
     {
         LevelGenerator.onSegmentCreated -= OnSegmentCreated;
+        if (pollRoutine != null)
+        {
+            StopCoroutine(pollRoutine);
+            pollRoutine = null;
+        }
+    }
+
+    /// <summary>
+    /// The LevelGenerator builds its first segments in Awake, before this component subscribes,
+    /// and later segments can be created without a matching event reaching us. Polling the generator's
+    /// live segment list guarantees every segment is seen exactly once.
+    /// </summary>
+    private IEnumerator PollSegments()
+    {
+        var wait = new WaitForSecondsRealtime(0.15f);
+        while (true)
+        {
+            var generator = LevelGenerator.instance;
+            if (generator != null && generator.segments != null)
+            {
+                for (int i = 0; i < generator.segments.Count; i++)
+                {
+                    LevelSegment segment = generator.segments[i];
+                    if (segment != null)
+                        TryProcessSegment(segment);
+                }
+            }
+            processedSegments.RemoveWhere(s => s == null);
+            yield return wait;
+        }
     }
 
     private void Start()
@@ -104,8 +145,18 @@ public class ObstacleSpawnerSimple : MonoBehaviour
 
     private void OnSegmentCreated(LevelSegment segment)
     {
-        if (!enableAutomaticSpawning || segment == null)
+        TryProcessSegment(segment);
+    }
+
+    private void TryProcessSegment(LevelSegment segment)
+    {
+        if (!enableAutomaticSpawning || segment == null || processedSegments.Contains(segment))
             return;
+
+        if (!IsSegmentPathReady(segment))
+            return;
+
+        processedSegments.Add(segment);
 
         if (skipFirstSegment && segmentsGenerated == 0)
         {
@@ -115,54 +166,47 @@ public class ObstacleSpawnerSimple : MonoBehaviour
             return;
         }
 
-        StartCoroutine(SpawnObstaclesWhenReady(segment));
-    }
-
-    private IEnumerator SpawnObstaclesWhenReady(LevelSegment segment)
-    {
-        int maxFrames = 60;
-        while (maxFrames-- > 0)
-        {
-            if (segment == null) yield break;
-
-            if (segment.path != null &&
-                segment.path.spline != null &&
-                segment.path.spline.points != null &&
-                segment.path.spline.points.Length >= 2)
-            {
-                break;
-            }
-            yield return null;
-        }
-
-        if (segment == null || segment.path == null || segment.path.spline == null ||
-            segment.path.spline.points == null || segment.path.spline.points.Length < 2)
-        {
-            if (enableDebugLogs)
-                Debug.LogWarning($"[ObstacleSpawnerSimple] Segment path not ready after waiting");
-            yield break;
-        }
+        // Hand-authored rings repeat identically every loop; replace them with generated chains.
+        Transform authored = segment.transform.Find("Obstacles");
+        if (authored != null)
+            authored.gameObject.SetActive(false);
 
         if (obstacleConfigs == null || obstacleConfigs.Length == 0)
         {
             Debug.LogWarning("[ObstacleSpawnerSimple] No obstacle configs defined!");
-            yield break;
+            return;
         }
 
         if (totalWeight <= 0f)
         {
             CalculateTotalWeight();
             if (totalWeight <= 0f)
-                yield break;
+                return;
         }
 
         SpawnObstaclesOnSegment(segment, segmentsGenerated);
         segmentsGenerated++;
     }
 
+    private static bool IsSegmentPathReady(LevelSegment segment)
+    {
+        if (segment == null || !segment.isReady)
+            return false;
+
+        try
+        {
+            return segment.CalculateLength() > 1f;
+        }
+        catch (System.Exception)
+        {
+            return false;
+        }
+    }
+
     private void SpawnObstaclesOnSegment(LevelSegment segment, int segIndex)
     {
         spawnedObstacles.RemoveAll(item => item == null);
+        spawnedHeartThisSegment = false;
 
         // Difficulty tier by segment progression
         int count;
@@ -197,16 +241,15 @@ public class ObstacleSpawnerSimple : MonoBehaviour
             pattern = (FlightPattern)Random.Range(0, 4);
         }
 
-        Spline spline = segment.path.spline;
         for (int i = 0; i < count; i++)
         {
-            SpawnSingleObstacle(segment, spline, i, count, pattern, movingChance, speedMin, speedMax);
+            SpawnSingleObstacle(segment, segIndex, i, count, pattern, movingChance, speedMin, speedMax);
         }
     }
 
     private void SpawnSingleObstacle(
         LevelSegment segment,
-        Spline spline,
+        int segIndex,
         int index,
         int totalCount,
         FlightPattern pattern,
@@ -221,7 +264,7 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         float percent = Mathf.Clamp((index + 0.5f) / totalCount + Random.Range(-0.04f, 0.04f), 0.06f, 0.94f);
 
         SplineSample sample = new SplineSample();
-        spline.Evaluate(percent, ref sample);
+        segment.Evaluate(percent, ref sample);
 
         Vector2 desired = EvaluatePatternOffset(pattern, tNorm);
         Vector2 clampedOffset = ClampReachableOffset(
@@ -247,8 +290,59 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         if (obstacleBase != null)
             obstacleBase.ResetObstacle();
 
+        if (enableColorRings && segIndex >= 1 && obstacle is not null)
+        {
+            var ring = obstacle.GetComponent<RingObstacle>();
+            if (ring != null)
+                ring.ConfigureRingType(SelectRingType());
+        }
+
+        if (coinPickupPrefab != null && hasLastRingPos && coinsPerArc > 0 &&
+            Vector3.Distance(lastSpawnedRingPosition, spawnPosition) < 95f)
+        {
+            SpawnCoinArc(lastSpawnedRingPosition, spawnPosition, rotation, parent);
+        }
+
+        lastSpawnedRingPosition = spawnPosition;
+        hasLastRingPos = true;
+
         if (enableDebugLogs)
             Debug.Log($"[ObstacleSpawnerSimple] Spawned {config.prefab.name} ({pattern}) at {clampedOffset}");
+    }
+
+    private RingObstacle.RingType SelectRingType()
+    {
+        if (!spawnedHeartThisSegment && ObstacleManager.Instance != null &&
+            ObstacleManager.Instance.RemainingLives <= 2 && Random.value < 0.28f)
+        {
+            spawnedHeartThisSegment = true;
+            return RingObstacle.RingType.HeartRestore;
+        }
+
+        float roll = Random.value;
+        if (roll < 0.58f)
+            return RingObstacle.RingType.Standard;
+        if (roll < 0.82f)
+            return RingObstacle.RingType.TurboWind;
+        return RingObstacle.RingType.RiskGold;
+    }
+
+    private void SpawnCoinArc(Vector3 startPos, Vector3 endPos, Quaternion orientation, Transform parent)
+    {
+        for (int c = 0; c < coinsPerArc; c++)
+        {
+            float t = (c + 1f) / (coinsPerArc + 1f);
+            Vector3 arcPos = Vector3.Lerp(startPos, endPos, t) + Vector3.up * (Mathf.Sin(t * Mathf.PI) * 0.8f);
+            GameObject coinObj = Instantiate(coinPickupPrefab, arcPos, orientation, parent);
+            spawnedObstacles.Add(coinObj);
+
+            var pickup = coinObj.GetComponent<CoinPickup>();
+            if (pickup != null)
+            {
+                pickup.ConfigureArcIndex(c);
+                pickup.ResetPickup();
+            }
+        }
     }
 
     private Vector2 EvaluatePatternOffset(FlightPattern pattern, float t)

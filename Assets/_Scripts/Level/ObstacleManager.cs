@@ -1,12 +1,13 @@
 using UnityEngine;
-using System.Collections.Generic;
 
 /// <summary>
-/// Singleton manager for tracking obstacle interactions and scoring
+/// Singleton manager tracking obstacle interactions, combos, Storm Surge Fever Mode, shields, coins, and bird perks.
 /// </summary>
 public class ObstacleManager : MonoBehaviour
 {
     public static ObstacleManager Instance { get; private set; }
+
+    private static readonly int[] PentatonicSemitones = { 0, 2, 4, 7, 9, 12, 14, 16, 19 };
 
     [Header("Stats")]
     [SerializeField] private int totalObstaclesPassed = 0;
@@ -19,6 +20,12 @@ public class ObstacleManager : MonoBehaviour
     public System.Action<ObstacleBase, bool> OnObstacleInteraction;
     public System.Action<ObstacleBase, int> OnPerfectPass;
     public System.Action OnGameOver;
+    public System.Action<float, bool> OnStormChargeChanged;
+    public System.Action<bool> OnStormSurgeChanged;
+    public System.Action<bool> OnShieldChanged;
+    public System.Action<int, int> OnLivesChanged;
+    public System.Action<int> OnCoinsChanged;
+    public System.Action<string, Color> OnSpecialCallout;
 
     [Header("Combo System")]
     [Tooltip("Enable combo multiplier for consecutive successes")]
@@ -30,9 +37,18 @@ public class ObstacleManager : MonoBehaviour
     [Tooltip("Maximum combo multiplier")]
     public float maxComboMultiplier = 5f;
 
+    [Header("Storm Surge (Fever Mode)")]
+    [SerializeField] private float stormSurgeDuration = 5.5f;
+    [SerializeField] private float chargePerRing = 0.14f;
+    [SerializeField] private float perfectChargeBonus = 0.08f;
+    [SerializeField] private float surgeScoreMultiplier = 2f;
+    [SerializeField] private AudioClip stormSurgeStartSound;
+    [SerializeField] private AudioClip shieldBreakSound;
+    [SerializeField] private AudioClip heartRestoreSound;
+
     [Header("Game Over System")]
     [Tooltip("Maximum allowed failures before game over")]
-    public int maxFailures = 3;
+    public int maxFailures = 5;
 
     [Tooltip("Enable game over system")]
     public bool useGameOverSystem = true;
@@ -47,9 +63,24 @@ public class ObstacleManager : MonoBehaviour
     public int RemainingLives => Mathf.Max(0, maxFailures - failedPasses);
     public int MaxFailures => maxFailures;
     public int SessionCoinsEarned { get; private set; }
+    public float StormCharge { get; private set; }
+    public bool IsStormSurgeActive { get; private set; }
+    public bool HasStormShield { get; private set; }
+    public BirdPerkType ActiveBirdPerk { get; private set; } = BirdPerkType.None;
+    public bool IsStormWeatherActive => currentScore >= 700 || IsStormSurgeActive;
+    public int ActiveLivesCapacity => maxFailures;
 
     private int consecutiveSuccesses = 0;
     private float currentComboMultiplier = 1f;
+    private int baseMaxFailures = -1;
+    private float surgeTimer = 0f;
+    private float activeSurgeDuration = 5.5f;
+
+    public static float GetPentatonicPitch(int step)
+    {
+        int clamped = Mathf.Clamp(step, 0, PentatonicSemitones.Length - 1);
+        return Mathf.Pow(2f, PentatonicSemitones[clamped] / 12f);
+    }
 
     private void Awake()
     {
@@ -60,7 +91,7 @@ public class ObstacleManager : MonoBehaviour
         }
 
         Instance = this;
-        Debug.Log("[ObstacleManager] Instance created successfully");
+        baseMaxFailures = maxFailures;
     }
 
     /// <summary>
@@ -76,13 +107,59 @@ public class ObstacleManager : MonoBehaviour
         {
             GameObject managerObj = new GameObject("ObstacleManager (Auto-Created)");
             managerObj.AddComponent<ObstacleManager>();
-            Debug.LogWarning("[ObstacleManager] Auto-created instance - consider adding ObstacleManager to your scene manually for better control");
         }
     }
 
     private void Start()
     {
-        Debug.Log("[ObstacleManager] ✓ Initialized and ready!");
+        if (baseMaxFailures <= 0)
+            baseMaxFailures = maxFailures;
+
+        ApplyActiveBirdPerk();
+        OnLivesChanged?.Invoke(RemainingLives, maxFailures);
+        OnShieldChanged?.Invoke(HasStormShield);
+        OnStormChargeChanged?.Invoke(StormCharge, IsStormSurgeActive);
+        OnCoinsChanged?.Invoke(SessionCoinsEarned);
+    }
+
+    private void Update()
+    {
+        if (!IsStormSurgeActive || IsGameOver || Time.deltaTime <= 0f)
+            return;
+
+        surgeTimer -= Time.deltaTime;
+        if (surgeTimer <= 0f)
+        {
+            IsStormSurgeActive = false;
+            surgeTimer = 0f;
+            StormCharge = 0f;
+            OnStormSurgeChanged?.Invoke(false);
+            OnStormChargeChanged?.Invoke(0f, false);
+        }
+        else
+        {
+            StormCharge = Mathf.Clamp01(surgeTimer / Mathf.Max(activeSurgeDuration, 0.01f));
+            OnStormChargeChanged?.Invoke(StormCharge, true);
+        }
+    }
+
+    public void ApplyActiveBirdPerk()
+    {
+        BirdVisualLoader loader = FindFirstObjectByType<BirdVisualLoader>(FindObjectsInactive.Include);
+        BirdPerkType perk = (loader != null && loader.ActiveBird != null)
+            ? loader.ActiveBird.perkType
+            : BirdPerkType.None;
+        ApplyBirdPerk(perk);
+    }
+
+    public void ApplyBirdPerk(BirdPerkType perk)
+    {
+        if (baseMaxFailures <= 0)
+            baseMaxFailures = maxFailures;
+
+        ActiveBirdPerk = perk;
+        maxFailures = baseMaxFailures + (ActiveBirdPerk == BirdPerkType.ExtraHeart ? 1 : 0);
+        HasStormShield = ActiveBirdPerk == BirdPerkType.StartWithShield;
     }
 
     /// <summary>
@@ -90,7 +167,7 @@ public class ObstacleManager : MonoBehaviour
     /// </summary>
     public void OnObstaclePassed(ObstacleBase obstacle, bool success)
     {
-        OnObstaclePassed(obstacle, success, false);
+        OnObstaclePassed(obstacle, success, false, 0, 1f);
     }
 
     /// <summary>
@@ -98,27 +175,33 @@ public class ObstacleManager : MonoBehaviour
     /// </summary>
     public void OnObstaclePassed(ObstacleBase obstacle, bool success, bool isPerfect)
     {
+        OnObstaclePassed(obstacle, success, isPerfect, 0, 1f);
+    }
+
+    /// <summary>
+    /// Called when player passes through an obstacle with optional center-perfect bonus, extra coins, and surge charge scale.
+    /// </summary>
+    public void OnObstaclePassed(ObstacleBase obstacle, bool success, bool isPerfect, int bonusCoins, float chargeScale)
+    {
         totalObstaclesPassed++;
 
         if (success)
         {
-            HandleSuccess(obstacle, isPerfect);
+            HandleSuccess(obstacle, isPerfect, bonusCoins, chargeScale);
         }
         else
         {
             HandleFailure(obstacle);
         }
 
-        // Invoke event
         OnObstacleInteraction?.Invoke(obstacle, success);
     }
 
-    private void HandleSuccess(ObstacleBase obstacle, bool isPerfect)
+    private void HandleSuccess(ObstacleBase obstacle, bool isPerfect, int bonusCoins, float chargeScale)
     {
         successfulPasses++;
         consecutiveSuccesses++;
 
-        // Update combo multiplier
         if (useComboSystem && consecutiveSuccesses >= comboThreshold)
         {
             currentComboMultiplier = Mathf.Min(
@@ -127,18 +210,28 @@ public class ObstacleManager : MonoBehaviour
             );
         }
 
-        // Calculate score with multiplier (+50% for center-perfect)
         int basePoints = obstacle != null ? obstacle.pointValue : 10;
         float perfectBonus = isPerfect ? 1.5f : 1f;
-        int earnedPoints = Mathf.RoundToInt(basePoints * currentComboMultiplier * perfectBonus);
+        float surgeMult = IsStormSurgeActive ? surgeScoreMultiplier : 1f;
+        float nightOwlMult = (ActiveBirdPerk == BirdPerkType.StormScoreMaster && IsStormWeatherActive) ? 2f : 1f;
 
+        int earnedPoints = Mathf.RoundToInt(basePoints * currentComboMultiplier * perfectBonus * surgeMult * nightOwlMult);
         AddScore(earnedPoints);
 
-        int coinsAwarded = coinsPerObstacle + (isPerfect ? 1 : 0);
+        int coinsAwarded = coinsPerObstacle + (isPerfect ? 1 : 0) + Mathf.Max(0, bonusCoins);
         if (coinsAwarded > 0)
         {
             SessionCoinsEarned += coinsAwarded;
             CustomizationManager.AddCoins(coinsAwarded);
+            OnCoinsChanged?.Invoke(SessionCoinsEarned);
+        }
+
+        if (!IsStormSurgeActive)
+        {
+            float chargeDelta = (chargePerRing + (isPerfect ? perfectChargeBonus : 0f)) * Mathf.Max(0f, chargeScale);
+            if (ActiveBirdPerk == BirdPerkType.FasterSurgeCharge)
+                chargeDelta *= 1.35f;
+            AddStormCharge(chargeDelta);
         }
 
         if (isPerfect)
@@ -147,23 +240,100 @@ public class ObstacleManager : MonoBehaviour
         }
 
         if (enableDebugLogs)
-            Debug.Log($"✓ Obstacle passed! +{earnedPoints} pts (x{currentComboMultiplier:F1} combo, perfect={isPerfect})");
+            Debug.Log($"✓ Obstacle passed! +{earnedPoints} pts (x{currentComboMultiplier:F1} combo, perfect={isPerfect}, surge={IsStormSurgeActive})");
     }
 
     private void HandleFailure(ObstacleBase obstacle)
     {
+        if (HasStormShield)
+        {
+            HasStormShield = false;
+            OnShieldChanged?.Invoke(false);
+            if (shieldBreakSound != null && AudioManager.Instance != null)
+                AudioManager.Instance.PlaySFX(shieldBreakSound);
+            TriggerSpecialCallout("SHIELD SAVED!", new Color(0.27f, 0.94f, 1f, 1f));
+            return;
+        }
+
         failedPasses++;
         consecutiveSuccesses = 0;
         currentComboMultiplier = 1f;
+        OnLivesChanged?.Invoke(RemainingLives, maxFailures);
 
         if (enableDebugLogs)
             Debug.Log($"✗ Obstacle missed! ({failedPasses}/{maxFailures} failures)");
 
-        // Check for game over
         if (useGameOverSystem && failedPasses >= maxFailures)
         {
             TriggerGameOver();
         }
+    }
+
+    public void AddStormCharge(float amount)
+    {
+        if (IsStormSurgeActive || amount <= 0f)
+            return;
+
+        StormCharge = Mathf.Clamp01(StormCharge + amount);
+        if (StormCharge >= 1f)
+        {
+            ActivateStormSurge();
+        }
+        else
+        {
+            OnStormChargeChanged?.Invoke(StormCharge, false);
+        }
+    }
+
+    private void ActivateStormSurge()
+    {
+        IsStormSurgeActive = true;
+        activeSurgeDuration = stormSurgeDuration * (ActiveBirdPerk == BirdPerkType.LongerSurge ? 1.25f : 1f);
+        surgeTimer = activeSurgeDuration;
+        StormCharge = 1f;
+
+        if (stormSurgeStartSound != null && AudioManager.Instance != null)
+            AudioManager.Instance.PlaySFX(stormSurgeStartSound);
+
+        if (HapticFeedback.Instance != null)
+            HapticFeedback.Instance.VibrateMedium();
+
+        OnStormSurgeChanged?.Invoke(true);
+        OnStormChargeChanged?.Invoke(1f, true);
+        TriggerSpecialCallout("STORM SURGE! 2x", new Color(1f, 0.85f, 0.25f, 1f));
+    }
+
+    public void CollectCoin(int amount = 1)
+    {
+        if (amount <= 0)
+            return;
+
+        SessionCoinsEarned += amount;
+        CustomizationManager.AddCoins(amount);
+        AddScore(5 * amount);
+        OnCoinsChanged?.Invoke(SessionCoinsEarned);
+
+        if (!IsStormSurgeActive)
+            AddStormCharge(0.025f * amount);
+    }
+
+    public void RestoreHeart()
+    {
+        if (failedPasses <= 0)
+            return;
+
+        failedPasses--;
+        if (heartRestoreSound != null && AudioManager.Instance != null)
+            AudioManager.Instance.PlaySFX(heartRestoreSound);
+
+        OnLivesChanged?.Invoke(RemainingLives, maxFailures);
+        TriggerSpecialCallout("+1 HEART!", new Color(0.27f, 1f, 0.54f, 1f));
+    }
+
+    public void TriggerSpecialCallout(string message, Color color)
+    {
+        if (!string.IsNullOrEmpty(message))
+            OnSpecialCallout?.Invoke(message, color);
     }
 
     private void TriggerGameOver()
@@ -171,10 +341,15 @@ public class ObstacleManager : MonoBehaviour
         if (IsGameOver) return;
         IsGameOver = true;
 
-        Debug.Log("[ObstacleManager] GAME OVER!");
-        OnGameOver?.Invoke();
+        if (IsStormSurgeActive)
+        {
+            IsStormSurgeActive = false;
+            surgeTimer = 0f;
+            StormCharge = 0f;
+            OnStormSurgeChanged?.Invoke(false);
+        }
 
-        // Pause the game
+        OnGameOver?.Invoke();
         Time.timeScale = 0f;
     }
 
@@ -183,14 +358,10 @@ public class ObstacleManager : MonoBehaviour
     /// </summary>
     public void RestartGame()
     {
-        // Reset time scale and caches first
         Time.timeScale = 1f;
         PlayerDetectionUtility.ClearCache();
-
-        // Reset stats before reloading
         ResetStats();
 
-        // Use MenuSceneManager for reloading if available, otherwise fallback
         MenuSceneManager menuManager = MenuSceneManager.Instance;
         if (menuManager != null)
         {
@@ -203,8 +374,6 @@ public class ObstacleManager : MonoBehaviour
                 UnityEngine.SceneManagement.SceneManager.GetActiveScene().name
             );
         }
-
-        // Note: Countdown will automatically trigger when the scene reloads via GameStartManager
     }
 
     /// <summary>
@@ -215,7 +384,6 @@ public class ObstacleManager : MonoBehaviour
         Time.timeScale = 1f;
         PlayerDetectionUtility.ClearCache();
 
-        // Use MenuSceneManager for loading main menu if available, otherwise fallback
         MenuSceneManager menuManager = MenuSceneManager.Instance;
         if (menuManager != null)
         {
@@ -224,7 +392,6 @@ public class ObstacleManager : MonoBehaviour
         else
         {
             Debug.LogWarning("[ObstacleManager] MenuSceneManager not found, using direct SceneManager");
-            // Basic fallback using string parameter
             UnityEngine.SceneManagement.SceneManager.LoadScene(mainMenuSceneName);
         }
     }
@@ -264,7 +431,16 @@ public class ObstacleManager : MonoBehaviour
         consecutiveSuccesses = 0;
         currentComboMultiplier = 1f;
         SessionCoinsEarned = 0;
+        StormCharge = 0f;
+        IsStormSurgeActive = false;
+        surgeTimer = 0f;
+        ApplyActiveBirdPerk();
 
         OnScoreChanged?.Invoke(currentScore);
+        OnStormSurgeChanged?.Invoke(false);
+        OnStormChargeChanged?.Invoke(0f, false);
+        OnLivesChanged?.Invoke(RemainingLives, maxFailures);
+        OnShieldChanged?.Invoke(HasStormShield);
+        OnCoinsChanged?.Invoke(SessionCoinsEarned);
     }
 }
