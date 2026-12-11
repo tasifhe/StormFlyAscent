@@ -42,6 +42,11 @@ public class GameplayHUD : MonoBehaviour
     [SerializeField] private Color streakCalloutColor = new Color(0.271f, 0.941f, 1f, 1f);
     [SerializeField] private Color failCalloutColor = new Color(1f, 0.40f, 0.42f, 1f);
 
+    [Header("Mission Toast")]
+    [SerializeField] private RectTransform missionToastPanel;
+    [SerializeField] private CanvasGroup missionToastGroup;
+    [SerializeField] private TextMeshProUGUI missionToastText;
+
     [Header("Legacy Debug Stats")]
     [SerializeField] private TextMeshProUGUI statsText;
     [SerializeField] private bool showStats = false;
@@ -56,6 +61,10 @@ public class GameplayHUD : MonoBehaviour
     private Vector2 popupRestPos;
     private bool popupPosCached = false;
     private Sequence popupSequence;
+    private Sequence missionToastSequence;
+    private Vector2 missionToastRestPos;
+    private bool missionToastPosCached = false;
+    private bool subscribedToMissions = false;
     private readonly StringBuilder stringBuilder = new StringBuilder(32);
     private bool isSubscribed = false;
     private int lastTotal = -1;
@@ -102,12 +111,26 @@ public class GameplayHUD : MonoBehaviour
         if (surgeGlowOverlay != null)
             surgeGlowOverlay.alpha = 0f;
 
+        if (missionToastPanel != null)
+        {
+            missionToastRestPos = missionToastPanel.anchoredPosition;
+            missionToastPosCached = true;
+            if (missionToastGroup != null) missionToastGroup.alpha = 0f;
+            missionToastPanel.gameObject.SetActive(false);
+        }
+
         if (comboPanel != null)
             comboPanel.SetActive(false);
     }
 
     private void SubscribeToEvents()
     {
+        if (!subscribedToMissions && MissionManager.Instance != null)
+        {
+            MissionManager.Instance.OnMissionCompleted += ShowMissionToast;
+            subscribedToMissions = true;
+        }
+
         if (isSubscribed || ObstacleManager.Instance == null) return;
 
         ObstacleManager.Instance.OnScoreChanged += UpdateScore;
@@ -129,6 +152,12 @@ public class GameplayHUD : MonoBehaviour
 
     private void OnDisable()
     {
+        if (subscribedToMissions && MissionManager.Instance != null)
+        {
+            MissionManager.Instance.OnMissionCompleted -= ShowMissionToast;
+            subscribedToMissions = false;
+        }
+
         if (isSubscribed && ObstacleManager.Instance != null)
         {
             ObstacleManager.Instance.OnScoreChanged -= UpdateScore;
@@ -147,6 +176,7 @@ public class GameplayHUD : MonoBehaviour
     private void OnDestroy()
     {
         popupSequence?.Kill();
+        missionToastSequence?.Kill();
         if (scoreText != null) DOTween.Kill(scoreText.transform);
         if (comboPanel != null) DOTween.Kill(comboPanel.transform);
         if (damageFlashOverlay != null) DOTween.Kill(damageFlashOverlay);
@@ -321,6 +351,42 @@ public class GameplayHUD : MonoBehaviour
                 surgeGlowOverlay.DOFade(0f, 0.25f).SetLink(gameObject);
             }
         }
+    }
+
+    private void ShowMissionToast(MissionSlot slot)
+    {
+        if (missionToastPanel == null || slot == null) return;
+
+        if (!missionToastPosCached)
+        {
+            missionToastRestPos = missionToastPanel.anchoredPosition;
+            missionToastPosCached = true;
+        }
+
+        missionToastSequence?.Kill();
+        missionToastPanel.gameObject.SetActive(true);
+
+        if (missionToastText != null)
+            missionToastText.text = $"MISSION CLEAR! {slot.title.ToUpperInvariant()}  +{slot.coinReward}";
+
+        if (missionToastGroup != null)
+            missionToastGroup.alpha = 0f;
+
+        missionToastPanel.anchoredPosition = missionToastRestPos + new Vector2(0f, -60f);
+
+        missionToastSequence = DOTween.Sequence().SetUpdate(true).SetLink(gameObject);
+        missionToastSequence.Append(missionToastPanel.DOAnchorPos(missionToastRestPos, 0.32f).SetEase(Ease.OutBack));
+        if (missionToastGroup != null)
+            missionToastSequence.Join(missionToastGroup.DOFade(1f, 0.25f));
+        missionToastSequence.AppendInterval(2.1f);
+        if (missionToastGroup != null)
+            missionToastSequence.Append(missionToastGroup.DOFade(0f, 0.30f));
+        missionToastSequence.Join(missionToastPanel.DOAnchorPos(missionToastRestPos + new Vector2(0f, -35f), 0.30f));
+        missionToastSequence.OnComplete(() =>
+        {
+            if (missionToastPanel != null)
+                missionToastPanel.gameObject.SetActive(false);
+        });
     }
 
     private void PulseDamageVignette()

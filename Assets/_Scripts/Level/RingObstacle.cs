@@ -1,7 +1,9 @@
 using UnityEngine;
 
 /// <summary>
-/// Ring obstacle that player must fly through to score points
+/// Ring obstacle that player flies through to score points.
+/// Uses analytical swept local Z-plane crossing for frame-rate independent hit detection
+/// with exact radial clearance matching the ring's inner hole and outer rim.
 /// </summary>
 public class RingObstacle : ObstacleBase
 {
@@ -13,24 +15,42 @@ public class RingObstacle : ObstacleBase
         HeartRestore
     }
 
+    public enum CrossingResult
+    {
+        None,
+        PassPerfect,
+        PassClean,
+        HitBorder,
+        MissedOutside
+    }
+
     private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
     private static readonly int ColorId = Shader.PropertyToID("_Color");
     private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
 
     [Header("Ring Settings")]
     [SerializeField] private RingType ringType = RingType.Standard;
-    [Tooltip("How accurate player needs to be (0-1, higher = stricter / closer to center)")]
+    [Tooltip("Legacy trigger fallback threshold (0-1)")]
     [Range(0.1f, 1f)]
     public float accuracyThreshold = 0.7f;
 
-    [Tooltip("Accuracy needed for a Perfect center pass bonus")]
+    [Tooltip("Legacy trigger fallback threshold for Perfect center pass")]
     [Range(0.5f, 1f)]
     public float perfectThreshold = 0.85f;
 
     [Tooltip("Center point of the ring")]
     [SerializeField] private Transform ringCenter;
 
+    [Header("Analytical Hit Detection")]
+    [SerializeField] private bool useAnalyticalPlaneDetection = true;
+    [SerializeField] private float innerHoleRadius = 4.49f;
+    [SerializeField] private float outerRimRadius = 6.03f;
+    [SerializeField] private float birdCoreRadius = 0.55f;
+    [SerializeField] private float perfectZoneRatio = 0.45f;
+    [SerializeField] private float perkPerfectZoneRatio = 0.62f;
+
     public RingType CurrentRingType => ringType;
+    public GameObject SuccessVfxPrefab => successVfxPrefab;
 
     [Header("Visual Effects")]
     [SerializeField] private ParticleSystem successParticles;
@@ -39,7 +59,7 @@ public class RingObstacle : ObstacleBase
 
     private bool playerIsInsideRing = false;
     private Vector3 entryPosition;
-    private bool hitBorder = false; // Track if player hit the ring border
+    private bool hitBorder = false;
     private Collider triggerCollider;
     private MeshRenderer[] meshRenderers;
     private MaterialPropertyBlock colorBlock;
@@ -49,14 +69,16 @@ public class RingObstacle : ObstacleBase
     private float chargeScale = 1f;
     private CoreMovementController cachedMovement;
 
+    private Transform cachedPlayer;
+    private Vector3 prevLocalPos;
+    private bool hasPrevLocalPos = false;
+
     protected override void Awake()
     {
         base.Awake();
 
         if (ringCenter == null)
-        {
             ringCenter = transform;
-        }
 
         baseLocalScale = transform.localScale;
         baseScaleCached = true;
@@ -80,7 +102,112 @@ public class RingObstacle : ObstacleBase
         ConfigureRingType(ringType);
     }
 
-    public void ConfigureRingType(RingType type)
+    private void OnEnable()
+    {
+        hasPrevLocalPos = false;
+    }
+
+    private void Update()
+    {
+        if (!useAnalyticalPlaneDetection || hasBeenTriggered || Time.deltaTime <= 0f)
+            return;
+
+        if (cachedPlayer == null)
+            cachedPlayer = PlayerDetectionUtility.GetOrFindPlayer();
+
+        if (cachedPlayer == null)
+            return;
+
+        Vector3 localPos = transform.InverseTransformPoint(cachedPlayer.position);
+
+        if (!hasPrevLocalPos)
+        {
+            prevLocalPos = localPos;
+            hasPrevLocalPos = true;
+            return;
+        }
+
+        // Ignore sudden Dreamteck OriginReset world shifts so they do not fake a plane crossing
+        if ((localPos - prevLocalPos).sqrMagnitude > 35f * 35f)
+        {
+            prevLocalPos = localPos;
+            return;
+        }
+
+        bool crossedForward = (prevLocalPos.z < 0f && localPos.z >= 0f) || (prevLocalPos.z > 0f && localPos.z <= 0f);
+        if (crossedForward)
+        {
+            float dz = localPos.z - prevLocalPos.z;
+            float t = Mathf.Abs(dz) > 0.0001f ? Mathf.Clamp01(-prevLocalPos.z / dz) : 0.5f;
+            float crossX = Mathf.Lerp(prevLocalPos.x, localPos.x, t);
+            float crossY = Mathf.Lerp(prevLocalPos.y, localPos.y, t);
+            float radialDist = Mathf.Sqrt(crossX * crossX + crossY * crossY);
+
+            float scale = Mathf.Max(0.25f, Mathf.Abs(transform.lossyScale.x));
+            float localBirdR = birdCoreRadius / scale;
+            float activePerfectRatio = (ObstacleManager.Instance != null && ObstacleManager.Instance.ActiveBirdPerk == BirdPerkType.WiderPerfectWindow)
+                ? perkPerfectZoneRatio
+                : perfectZoneRatio;
+
+            CrossingResult result = EvaluatePlaneCrossing(
+                radialDist,
+                innerHoleRadius,
+                outerRimRadius,
+                localBirdR,
+                activePerfectRatio
+            );
+
+            switch (result)
+            {
+                case CrossingResult.PassPerfect:
+                    hasBeenTriggered = true;
+                    OnSuccess(true);
+                    PlaySuccessEffect();
+                    break;
+
+                case CrossingResult.PassClean:
+                    hasBeenTriggered = true;
+                    OnSuccess(false);
+                    PlaySuccessEffect();
+                    break;
+
+                case CrossingResult.HitBorder:
+                    OnBorderHit(cachedPlayer.gameObject);
+                    break;
+
+                case CrossingResult.MissedOutside:
+                default:
+                    // Flew outside the ring rim cleanly (e.g., choosing the opposite split ring)
+                    break;
+            }
+        }
+
+        prevLocalPos = localPos;
+    }
+
+    /// <summary>
+    /// Classifies a player's ring plane crossing given local-space radial offset from center.
+    /// </summary>
+    public static CrossingResult EvaluatePlaneCrossing(
+        float radialDist,
+        float innerHoleR,
+        float outerRimR,
+        float localBirdR,
+        float perfectRatio)
+    {
+        if (radialDist <= innerHoleR * Mathf.Clamp01(perfectRatio))
+            return CrossingResult.PassPerfect;
+
+        if (radialDist <= innerHoleR - localBirdR * 0.25f)
+            return CrossingResult.PassClean;
+
+        if (radialDist <= outerRimR + localBirdR * 0.75f)
+            return CrossingResult.HitBorder;
+
+        return CrossingResult.MissedOutside;
+    }
+
+    public void ConfigureRingType(RingType type, float customScaleMult = 1f)
     {
         ringType = type;
 
@@ -96,7 +223,7 @@ public class RingObstacle : ObstacleBase
 
         Color baseColor;
         Color emissionColor;
-        float scaleMult = 1f;
+        float typeScale = 1f;
 
         switch (type)
         {
@@ -106,7 +233,7 @@ public class RingObstacle : ObstacleBase
                 pointValue = 15;
                 bonusCoins = 0;
                 chargeScale = 1.25f;
-                scaleMult = 1f;
+                typeScale = 1f;
                 break;
 
             case RingType.RiskGold:
@@ -115,7 +242,7 @@ public class RingObstacle : ObstacleBase
                 pointValue = 25;
                 bonusCoins = 2;
                 chargeScale = 2.0f;
-                scaleMult = 0.88f;
+                typeScale = 0.88f;
                 break;
 
             case RingType.HeartRestore:
@@ -124,7 +251,7 @@ public class RingObstacle : ObstacleBase
                 pointValue = 15;
                 bonusCoins = 0;
                 chargeScale = 1.0f;
-                scaleMult = 1.05f;
+                typeScale = 1.05f;
                 break;
 
             case RingType.Standard:
@@ -134,11 +261,11 @@ public class RingObstacle : ObstacleBase
                 pointValue = 10;
                 bonusCoins = 0;
                 chargeScale = 1.0f;
-                scaleMult = 1f;
+                typeScale = 1f;
                 break;
         }
 
-        transform.localScale = baseLocalScale * scaleMult;
+        transform.localScale = baseLocalScale * (typeScale * customScaleMult);
 
         for (int i = 0; i < meshRenderers.Length; i++)
         {
@@ -157,12 +284,12 @@ public class RingObstacle : ObstacleBase
     protected override float GetChargeScale() => chargeScale;
 
     /// <summary>
-    /// Called by RingBorderCollider when player hits the ring border.
+    /// Called by analytical border impact or legacy RingBorderCollider.
     /// During Storm Surge, border hits smash through cleanly as a bonus pass!
     /// </summary>
     public void OnBorderHit(GameObject player)
     {
-        if (hasBeenTriggered) return; // Already processed
+        if (hasBeenTriggered) return;
 
         if (ObstacleManager.Instance != null && ObstacleManager.Instance.IsStormSurgeActive)
         {
@@ -173,132 +300,79 @@ public class RingObstacle : ObstacleBase
         }
 
         if (enableDebugLogs)
-            Debug.Log($"[RingObstacle] ❌ BORDER HIT detected! Player hit the ring frame.");
+            Debug.Log($"[RingObstacle] BORDER HIT detected! Player collided with ring frame.");
 
         hitBorder = true;
         hasBeenTriggered = true;
 
-        // Immediate failure
         OnFail();
     }
 
-    // Override to use better entry/exit tracking
     protected override void OnTriggerEnter(Collider other)
     {
-        if (hasBeenTriggered) return;
+        if (useAnalyticalPlaneDetection || hasBeenTriggered) return;
 
         if (PlayerDetectionUtility.IsPlayer(other, out Transform playerTransform))
         {
-            // Only set entry if not already inside (prevents double-entry)
             if (!playerIsInsideRing)
             {
                 playerIsInsideRing = true;
                 entryPosition = playerTransform.position;
-                if (enableDebugLogs)
-                    Debug.Log($"[RingObstacle] Player ENTERED ring at {entryPosition}");
             }
         }
     }
 
     private void OnTriggerStay(Collider other)
     {
-        // Safety net: Only if we somehow missed OnTriggerEnter
+        if (useAnalyticalPlaneDetection) return;
+
         if (!hasBeenTriggered && !playerIsInsideRing)
         {
             if (PlayerDetectionUtility.IsPlayer(other, out Transform playerTransform))
             {
                 playerIsInsideRing = true;
                 entryPosition = playerTransform.position;
-                if (enableDebugLogs)
-                    Debug.LogWarning($"[RingObstacle] Entry position set via TriggerStay (missed Enter event)");
             }
         }
     }
 
     private void OnTriggerExit(Collider other)
     {
+        if (useAnalyticalPlaneDetection) return;
+
         if (PlayerDetectionUtility.IsPlayer(other, out Transform playerTransform))
         {
             Vector3 exitPosition = playerTransform.position;
-            if (enableDebugLogs)
-                Debug.Log($"[RingObstacle] Player EXITED ring at {exitPosition} (Inside={playerIsInsideRing}, Triggered={hasBeenTriggered}, HitBorder={hitBorder})");
-
             if (playerIsInsideRing && !hasBeenTriggered)
             {
                 hasBeenTriggered = true;
-
-                // Check if player hit the border
-                if (hitBorder)
-                {
-                    if (enableDebugLogs)
-                        Debug.Log($"[RingObstacle] Border was hit - already failed, skipping accuracy check");
-                    // Already called OnFail() in OnBorderHit
-                }
-                else
-                {
-                    // No border hit - check accuracy
+                if (!hitBorder)
                     CheckRingAccuracy(exitPosition);
-                }
-            }
-            else if (!playerIsInsideRing && enableDebugLogs)
-            {
-                Debug.LogWarning($"[RingObstacle] Exit without proper entry detected!");
             }
         }
     }
 
     protected override void HandlePlayerInteraction(GameObject player)
     {
-        // Handled in OnTriggerExit for better accuracy check
+        // Handled cleanly in Update() analytical plane crossing or legacy OnTriggerExit
     }
 
-    /// <summary>
-    /// Check how accurately the player flew through the ring
-    /// </summary>
     private void CheckRingAccuracy(Vector3 exitPosition)
     {
-        if (enableDebugLogs)
-        {
-            Debug.Log($"[RingObstacle] === CheckRingAccuracy START ===");
-            Debug.Log($"[RingObstacle] Entry Position: {entryPosition}");
-            Debug.Log($"[RingObstacle] Exit Position: {exitPosition}");
-            Debug.Log($"[RingObstacle] Ring Center: {ringCenter.position}");
-        }
-
-        // Calculate how close to center the player flew
         Vector3 centerPoint = (entryPosition + exitPosition) / 2f;
         float distanceFromCenter = Vector3.Distance(centerPoint, ringCenter.position);
 
-        // Use cached trigger collider radius
-        float ringRadius = 5f; // Default fallback
-
+        float ringRadius = 5f;
         if (triggerCollider is SphereCollider sphere)
-        {
             ringRadius = sphere.radius * Mathf.Max(triggerCollider.transform.lossyScale.x, triggerCollider.transform.lossyScale.y, triggerCollider.transform.lossyScale.z);
-        }
         else if (triggerCollider is BoxCollider box)
-        {
             ringRadius = Mathf.Max(box.size.x * triggerCollider.transform.lossyScale.x, box.size.y * triggerCollider.transform.lossyScale.y) / 2f;
-        }
         else if (triggerCollider is CapsuleCollider capsule)
-        {
             ringRadius = capsule.radius * Mathf.Max(triggerCollider.transform.lossyScale.x, triggerCollider.transform.lossyScale.z);
-        }
         else
-        {
-            // Fallback to transform scale
             ringRadius = Mathf.Max(transform.lossyScale.x, transform.lossyScale.y) / 2f;
-        }
 
         float accuracyScore = 1f - Mathf.Clamp01(distanceFromCenter / Mathf.Max(ringRadius, 0.001f));
-
-        if (enableDebugLogs)
-        {
-            Debug.Log($"[RingObstacle] Distance from center: {distanceFromCenter:F2}");
-            Debug.Log($"[RingObstacle] Ring radius: {ringRadius:F2}");
-            Debug.Log($"[RingObstacle] Accuracy score: {accuracyScore:F2}");
-            Debug.Log($"[RingObstacle] Threshold: {accuracyThreshold:F2}");
-        }
 
         if (accuracyScore >= accuracyThreshold)
         {
@@ -307,20 +381,13 @@ public class RingObstacle : ObstacleBase
                 effectivePerfect = Mathf.Min(perfectThreshold, 0.72f);
 
             bool isPerfect = accuracyScore >= effectivePerfect;
-            if (enableDebugLogs)
-                Debug.Log($"[RingObstacle] ✓✓✓ SUCCESS! (Perfect={isPerfect}) Calling OnSuccess() ✓✓✓");
             OnSuccess(isPerfect);
             PlaySuccessEffect();
         }
         else
         {
-            if (enableDebugLogs)
-                Debug.Log($"[RingObstacle] ✗✗✗ FAILED! Calling OnFail() ✗✗✗");
             OnFail();
         }
-
-        if (enableDebugLogs)
-            Debug.Log($"[RingObstacle] === CheckRingAccuracy END ===");
     }
 
     protected override void OnSuccess(bool isPerfect = false)
@@ -352,23 +419,29 @@ public class RingObstacle : ObstacleBase
     private void PlaySuccessEffect()
     {
         if (successParticles != null)
-        {
             successParticles.Play();
-        }
 
         if (successVfxPrefab != null)
         {
             Vector3 spawnPos = ringCenter != null ? ringCenter.position : transform.position;
+            Vector3 compactScale = successVfxPrefab.transform.localScale * 0.45f;
+            GameObject vfx;
             if (ObjectPool.Instance != null)
             {
-                GameObject vfx = ObjectPool.Instance.Get(successVfxPrefab, spawnPos, transform.rotation);
+                vfx = ObjectPool.Instance.Get(successVfxPrefab, spawnPos, transform.rotation);
                 if (vfx != null)
-                    ObjectPool.Instance.ReturnAfterDelay(vfx, 1.5f);
+                {
+                    vfx.transform.localScale = compactScale;
+                    ReplayChildParticles(vfx);
+                    ObjectPool.Instance.ReturnAfterDelay(vfx, 1.4f);
+                }
             }
             else
             {
-                GameObject vfx = Instantiate(successVfxPrefab, spawnPos, transform.rotation);
-                Destroy(vfx, 1.5f);
+                vfx = Instantiate(successVfxPrefab, spawnPos, transform.rotation);
+                vfx.transform.localScale = compactScale;
+                ReplayChildParticles(vfx);
+                Destroy(vfx, 1.4f);
             }
         }
 
@@ -376,17 +449,26 @@ public class RingObstacle : ObstacleBase
         {
             CancelInvoke(nameof(HideGlow));
             ringGlow.SetActive(true);
-            // Optionally fade out the glow after a delay
             Invoke(nameof(HideGlow), 0.5f);
+        }
+    }
+
+    private static void ReplayChildParticles(GameObject root)
+    {
+        if (root == null) return;
+        ParticleSystem[] systems = root.GetComponentsInChildren<ParticleSystem>(true);
+        for (int i = 0; i < systems.Length; i++)
+        {
+            if (systems[i] == null) continue;
+            systems[i].Clear(true);
+            systems[i].Play(true);
         }
     }
 
     private void HideGlow()
     {
         if (ringGlow != null)
-        {
             ringGlow.SetActive(false);
-        }
     }
 
     public override void ResetObstacle()
@@ -395,11 +477,10 @@ public class RingObstacle : ObstacleBase
         CancelInvoke(nameof(HideGlow));
         playerIsInsideRing = false;
         entryPosition = Vector3.zero;
-        hitBorder = false; // Reset border hit flag
+        hitBorder = false;
+        hasPrevLocalPos = false;
 
         if (ringGlow != null)
-        {
             ringGlow.SetActive(false);
-        }
     }
 }

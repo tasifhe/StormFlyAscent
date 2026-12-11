@@ -6,16 +6,20 @@ using Dreamteck.Splines;
 
 /// <summary>
 /// Flow-aware procedural obstacle director that hooks into Dreamteck LevelGenerator events.
-/// Generates reachable, rhythmically patterned ring chains with progressive difficulty scaling.
+/// Generates reachable, rhythmically patterned ring chains, split choice gates, coin arcs,
+/// near-miss hazards, drifting sky clouds, glowing crystal clusters, and milestone arches.
 /// </summary>
 public class ObstacleSpawnerSimple : MonoBehaviour
 {
     public enum FlightPattern
     {
-        GentleArc,
-        Slalom,
-        ClimbAndDive,
-        CenterGauntlet
+        GentleArc = 0,
+        Slalom = 1,
+        ClimbAndDive = 2,
+        CenterGauntlet = 3,
+        CorkscrewHelix = 4,
+        SkyDiveDrop = 5,
+        DoubleWave = 6
     }
 
     [Header("Master Control")]
@@ -62,10 +66,29 @@ public class ObstacleSpawnerSimple : MonoBehaviour
     public bool scaleDifficulty = true;
     public float difficultyScaleRate = 0.1f;
 
-    [Header("Coin Arcs & Special Rings")]
+    [Header("Coin Arcs, Special Rings & Choice Gates")]
     public GameObject coinPickupPrefab;
     public int coinsPerArc = 3;
     public bool enableColorRings = true;
+    public bool enableSplitChoiceGates = true;
+    public float minRingSpacing = 18f;
+    public float splitGateScale = 0.56f;
+    public float splitLateralOffset = 4.2f;
+    public float splitLowY = 0.4f;
+    public float splitHighY = 4.6f;
+
+    [Header("Canyon Hazards")]
+    public GameObject hazardPrefab;
+    public bool enableHazards = true;
+    [Range(0f, 1f)] public float hazardSpawnChance = 0.55f;
+
+    [Header("Scenic World Dressing")]
+    public GameObject[] cloudPrefabs;
+    public GameObject[] scenicCrystalPrefabs;
+    public bool enableScenicProps = true;
+    public int cloudsPerSegment = 3;
+    public int crystalClustersPerSegment = 4;
+    public bool enableMilestoneArches = true;
 
     [Header("Hierarchy & Debug")]
     public Transform obstaclesParent;
@@ -76,6 +99,7 @@ public class ObstacleSpawnerSimple : MonoBehaviour
     private Coroutine pollRoutine;
     private float totalWeight = 0f;
     private int segmentsGenerated = 0;
+    private int lastPatternIndex = -1;
     private Vector2 lastOffset = new Vector2(0f, 2.5f);
     private Vector3 lastSpawnedRingPosition;
     private bool hasLastRingPos = false;
@@ -98,9 +122,8 @@ public class ObstacleSpawnerSimple : MonoBehaviour
     }
 
     /// <summary>
-    /// The LevelGenerator builds its first segments in Awake, before this component subscribes,
-    /// and later segments can be created without a matching event reaching us. Polling the generator's
-    /// live segment list guarantees every segment is seen exactly once.
+    /// Polling the generator's live segment list guarantees every segment is seen once,
+    /// including segments built during LevelGenerator.Awake before OnEnable runs.
     /// </summary>
     private IEnumerator PollSegments()
     {
@@ -129,6 +152,42 @@ public class ObstacleSpawnerSimple : MonoBehaviour
             (lateralOffsetRange.x + lateralOffsetRange.y) * 0.5f,
             (verticalOffsetRange.x + verticalOffsetRange.y) * 0.5f
         );
+        PrewarmVfxPools();
+    }
+
+    private void PrewarmVfxPools()
+    {
+        if (ObjectPool.Instance == null)
+            return;
+
+        if (obstacleConfigs != null)
+        {
+            for (int i = 0; i < obstacleConfigs.Length; i++)
+            {
+                GameObject pref = obstacleConfigs[i]?.prefab;
+                if (pref == null) continue;
+                RingObstacle ring = pref.GetComponent<RingObstacle>();
+                if (ring != null && ring.SuccessVfxPrefab != null)
+                {
+                    ObjectPool.Instance.WarmPool(ring.SuccessVfxPrefab, 6);
+                    break;
+                }
+            }
+        }
+
+        if (coinPickupPrefab != null)
+        {
+            CoinPickup coin = coinPickupPrefab.GetComponent<CoinPickup>();
+            if (coin != null && coin.CollectVfxPrefab != null)
+                ObjectPool.Instance.WarmPool(coin.CollectVfxPrefab, 8);
+        }
+
+        if (hazardPrefab != null)
+        {
+            HazardObstacle hazard = hazardPrefab.GetComponent<HazardObstacle>();
+            if (hazard != null && hazard.SmashVfxPrefab != null)
+                ObjectPool.Instance.WarmPool(hazard.SmashVfxPrefab, 4);
+        }
     }
 
     private void CalculateTotalWeight()
@@ -158,15 +217,18 @@ public class ObstacleSpawnerSimple : MonoBehaviour
 
         processedSegments.Add(segment);
 
+        // Dress even the first segment with high clouds & glowing ledge crystals
+        if (enableScenicProps)
+            SpawnScenicPropsOnSegment(segment, segmentsGenerated);
+
         if (skipFirstSegment && segmentsGenerated == 0)
         {
             segmentsGenerated++;
             if (enableDebugLogs)
-                Debug.Log($"[ObstacleSpawnerSimple] Skipping first curated segment: {segment.name}");
+                Debug.Log($"[ObstacleSpawnerSimple] Skipping first curated rings on: {segment.name}");
             return;
         }
 
-        // Hand-authored rings repeat identically every loop; replace them with generated chains.
         Transform authored = segment.transform.Find("Obstacles");
         if (authored != null)
             authored.gameObject.SetActive(false);
@@ -208,7 +270,6 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         spawnedObstacles.RemoveAll(item => item == null);
         spawnedHeartThisSegment = false;
 
-        // Difficulty tier by segment progression
         int count;
         float movingChance;
         float speedMin;
@@ -218,7 +279,7 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         if (!scaleDifficulty || segIndex <= 1)
         {
             count = Random.Range(3, 5);
-            movingChance = 0f; // Warmup: all static
+            movingChance = 0f;
             speedMin = 1.2f;
             speedMax = 1.8f;
             pattern = FlightPattern.GentleArc;
@@ -226,24 +287,44 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         else if (segIndex <= 4)
         {
             count = Random.Range(minObstaclesPerSegment, Mathf.Min(maxObstaclesPerSegment, 5) + 1);
-            movingChance = 0.35f; // Flow tier
+            movingChance = 0.35f;
             speedMin = 1.5f;
             speedMax = 2.4f;
-            pattern = (FlightPattern)(segIndex % 3); // GentleArc, Slalom, ClimbAndDive
+            FlightPattern[] midPatterns =
+            {
+                FlightPattern.GentleArc,
+                FlightPattern.Slalom,
+                FlightPattern.ClimbAndDive,
+                FlightPattern.SkyDiveDrop
+            };
+            pattern = midPatterns[segIndex % midPatterns.Length];
         }
         else
         {
             count = Random.Range(Mathf.Max(minObstaclesPerSegment, 5), maxObstaclesPerSegment + 1);
-            movingChance = 0.55f; // Mastery tier
+            movingChance = 0.55f;
             float extra = Mathf.Min((segIndex - 5) * difficultyScaleRate, 0.8f);
             speedMin = 1.8f + extra;
             speedMax = 2.8f + extra;
-            pattern = (FlightPattern)Random.Range(0, 4);
+
+            int patternCount = 7;
+            int pick = Random.Range(0, patternCount);
+            if (pick == lastPatternIndex)
+                pick = (pick + 1 + Random.Range(0, patternCount - 1)) % patternCount;
+            pattern = (FlightPattern)pick;
         }
+
+        lastPatternIndex = (int)pattern;
+
+        bool allowSplitThisSegment = enableSplitChoiceGates && segIndex >= 3 && count >= 4 && Random.value < 0.50f;
+        int splitIndex = allowSplitThisSegment ? count / 2 : -1;
 
         for (int i = 0; i < count; i++)
         {
-            SpawnSingleObstacle(segment, segIndex, i, count, pattern, movingChance, speedMin, speedMax);
+            if (i == splitIndex)
+                SpawnSplitChoiceGate(segment, i, count, movingChance, speedMin, speedMax);
+            else
+                SpawnSingleObstacle(segment, segIndex, i, count, pattern, movingChance, speedMin, speedMax);
         }
     }
 
@@ -266,7 +347,10 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         SplineSample sample = new SplineSample();
         segment.Evaluate(percent, ref sample);
 
-        Vector2 desired = EvaluatePatternOffset(pattern, tNorm);
+        Vector2 desired = EvaluatePatternOffset(pattern, tNorm, lateralOffsetRange, verticalOffsetRange);
+        if (pattern == FlightPattern.CenterGauntlet || pattern == FlightPattern.Slalom)
+            desired += new Vector2(Random.Range(-0.55f, 0.55f), Random.Range(-0.45f, 0.45f));
+
         Vector2 clampedOffset = ClampReachableOffset(
             lastOffset,
             desired,
@@ -279,6 +363,9 @@ public class ObstacleSpawnerSimple : MonoBehaviour
 
         Vector3 spawnPosition = sample.position + sample.right * clampedOffset.x + sample.up * clampedOffset.y;
 
+        if (hasLastRingPos && (spawnPosition - lastSpawnedRingPosition).sqrMagnitude < minRingSpacing * minRingSpacing)
+            return;
+
         Transform parent = segment != null ? segment.transform : obstaclesParent;
         Quaternion rotation = Quaternion.LookRotation(sample.forward, sample.up);
         GameObject obstacle = Instantiate(config.prefab, spawnPosition, rotation, parent);
@@ -290,7 +377,7 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         if (obstacleBase != null)
             obstacleBase.ResetObstacle();
 
-        if (enableColorRings && segIndex >= 1 && obstacle is not null)
+        if (enableColorRings && segIndex >= 1 && obstacle != null)
         {
             var ring = obstacle.GetComponent<RingObstacle>();
             if (ring != null)
@@ -298,9 +385,18 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         }
 
         if (coinPickupPrefab != null && hasLastRingPos && coinsPerArc > 0 &&
-            Vector3.Distance(lastSpawnedRingPosition, spawnPosition) < 95f)
+            (lastSpawnedRingPosition - spawnPosition).sqrMagnitude < 95f * 95f)
         {
             SpawnCoinArc(lastSpawnedRingPosition, spawnPosition, rotation, parent);
+        }
+
+        if (enableHazards && hazardPrefab != null && segIndex >= 2 && hasLastRingPos)
+        {
+            float distSq = (lastSpawnedRingPosition - spawnPosition).sqrMagnitude;
+            if (distSq >= 36f * 36f && distSq <= 95f * 95f && Random.value < hazardSpawnChance)
+            {
+                SpawnHazardBetween(lastSpawnedRingPosition, spawnPosition, sample, rotation, parent);
+            }
         }
 
         lastSpawnedRingPosition = spawnPosition;
@@ -308,6 +404,184 @@ public class ObstacleSpawnerSimple : MonoBehaviour
 
         if (enableDebugLogs)
             Debug.Log($"[ObstacleSpawnerSimple] Spawned {config.prefab.name} ({pattern}) at {clampedOffset}");
+    }
+
+    /// <summary>
+    /// Spawns a side-by-side diagonal risk/reward gate with guaranteed outer-rim clearance:
+    /// Safe Standard/Turbo ring on one side, higher-value violet RiskGold ring diagonally opposite.
+    /// </summary>
+    private void SpawnSplitChoiceGate(
+        LevelSegment segment,
+        int index,
+        int totalCount,
+        float movingChance,
+        float speedMin,
+        float speedMax)
+    {
+        ObstacleConfig config = SelectRandomConfig();
+        if (config == null || config.prefab == null) return;
+
+        float percent = Mathf.Clamp((index + 0.5f) / totalCount, 0.10f, 0.90f);
+        SplineSample sample = new SplineSample();
+        segment.Evaluate(percent, ref sample);
+
+        ComputeSplitGateOffsets(
+            splitLateralOffset,
+            splitLowY,
+            splitHighY,
+            Random.value < 0.5f,
+            out Vector2 safeOffset,
+            out Vector2 riskOffset
+        );
+
+        Vector3 safePos = sample.position + sample.right * safeOffset.x + sample.up * safeOffset.y;
+        Vector3 riskPos = sample.position + sample.right * riskOffset.x + sample.up * riskOffset.y;
+
+        if (hasLastRingPos &&
+            ((safePos - lastSpawnedRingPosition).sqrMagnitude < minRingSpacing * minRingSpacing ||
+             (riskPos - lastSpawnedRingPosition).sqrMagnitude < minRingSpacing * minRingSpacing))
+        {
+            return;
+        }
+
+        Transform parent = segment != null ? segment.transform : obstaclesParent;
+        Quaternion rotation = Quaternion.LookRotation(sample.forward, sample.up);
+
+        GameObject safeRingObj = Instantiate(config.prefab, safePos, rotation, parent);
+        spawnedObstacles.Add(safeRingObj);
+        ConfigureMovement(safeRingObj, config, 0f, speedMin, speedMax);
+        safeRingObj.GetComponent<ObstacleBase>()?.ResetObstacle();
+        safeRingObj.GetComponent<RingObstacle>()?.ConfigureRingType(
+            Random.value < 0.5f ? RingObstacle.RingType.TurboWind : RingObstacle.RingType.Standard,
+            splitGateScale);
+
+        GameObject riskRingObj = Instantiate(config.prefab, riskPos, rotation, parent);
+        spawnedObstacles.Add(riskRingObj);
+        ConfigureMovement(riskRingObj, config, 0f, speedMin, speedMax);
+        riskRingObj.GetComponent<ObstacleBase>()?.ResetObstacle();
+        riskRingObj.GetComponent<RingObstacle>()?.ConfigureRingType(
+            RingObstacle.RingType.RiskGold,
+            splitGateScale);
+
+        if (coinPickupPrefab != null && hasLastRingPos && coinsPerArc > 0 &&
+            (lastSpawnedRingPosition - safePos).sqrMagnitude < 95f * 95f)
+        {
+            SpawnCoinArc(lastSpawnedRingPosition, safePos, rotation, parent);
+        }
+
+        lastOffset = safeOffset;
+        lastSpawnedRingPosition = safePos;
+        hasLastRingPos = true;
+    }
+
+    public static void ComputeSplitGateOffsets(
+        float latOffset,
+        float lowY,
+        float highY,
+        bool swapSides,
+        out Vector2 safeOffset,
+        out Vector2 riskOffset)
+    {
+        float xMag = Mathf.Max(3.6f, Mathf.Abs(latOffset));
+        float safeX = swapSides ? xMag : -xMag;
+        float riskX = -safeX;
+        safeOffset = new Vector2(safeX, lowY);
+        riskOffset = new Vector2(riskX, highY);
+    }
+
+    public static bool AreRingsSeparated(Vector3 a, float outerRadiusA, Vector3 b, float outerRadiusB, float minClearance = 1.5f)
+    {
+        float required = Mathf.Max(0f, outerRadiusA) + Mathf.Max(0f, outerRadiusB) + Mathf.Max(0f, minClearance);
+        return (a - b).sqrMagnitude >= required * required;
+    }
+
+    private void SpawnScenicPropsOnSegment(LevelSegment segment, int segIndex)
+    {
+        Transform parent = segment.transform;
+
+        // 1. Drifting high-altitude stylized sky clouds (zero colliders)
+        if (cloudPrefabs != null && cloudPrefabs.Length > 0 && cloudsPerSegment > 0)
+        {
+            for (int c = 0; c < cloudsPerSegment; c++)
+            {
+                GameObject cloudPrefab = cloudPrefabs[Random.Range(0, cloudPrefabs.Length)];
+                if (cloudPrefab == null) continue;
+
+                float percent = Mathf.Lerp(0.14f, 0.88f, (c + 0.5f) / cloudsPerSegment);
+                SplineSample sample = new SplineSample();
+                segment.Evaluate(percent, ref sample);
+
+                float side = ((c + segIndex) % 2 == 0 ? 1f : -1f) * Random.Range(16f, 36f);
+                float height = Random.Range(24f, 40f);
+                Vector3 pos = sample.position + sample.right * side + sample.up * height;
+                Quaternion rot = Quaternion.Euler(Random.Range(-6f, 6f), Random.Range(0f, 360f), Random.Range(-5f, 5f));
+
+                GameObject cloud = Instantiate(cloudPrefab, pos, rot, parent);
+                float scale = Random.Range(0.95f, 1.85f);
+                cloud.transform.localScale = Vector3.one * scale;
+            }
+        }
+
+        // 2. Glowing canyon crystal clusters on left/right ledges (zero colliders)
+        if (scenicCrystalPrefabs != null && scenicCrystalPrefabs.Length > 0 && crystalClustersPerSegment > 0)
+        {
+            for (int k = 0; k < crystalClustersPerSegment; k++)
+            {
+                GameObject crystalPrefab = scenicCrystalPrefabs[Random.Range(0, scenicCrystalPrefabs.Length)];
+                if (crystalPrefab == null) continue;
+
+                float percent = Mathf.Lerp(0.10f, 0.90f, (k + 0.5f) / crystalClustersPerSegment);
+                SplineSample sample = new SplineSample();
+                segment.Evaluate(percent, ref sample);
+
+                float sideSign = (k + segIndex) % 2 == 0 ? -1f : 1f;
+                float sideDist = Random.Range(14.5f, 22f) * sideSign;
+                float height = Random.Range(-6f, 9f);
+
+                Vector3 pos = sample.position + sample.right * sideDist + sample.up * height;
+                Quaternion baseRot = Quaternion.LookRotation(sample.forward, sample.up);
+                Quaternion tilt = Quaternion.Euler(Random.Range(-15f, 15f), Random.Range(0f, 360f), sideSign * 22f);
+
+                GameObject crystal = Instantiate(crystalPrefab, pos, baseRot * tilt, parent);
+                crystal.transform.localScale = Vector3.one * Random.Range(3.6f, 6.2f);
+            }
+        }
+
+        // 3. Milestone Crystal Arch Gate every 3rd segment framing entrance to the next setpiece
+        if (enableMilestoneArches && scenicCrystalPrefabs != null && scenicCrystalPrefabs.Length > 0 &&
+            segIndex >= 2 && segIndex % 3 == 0)
+        {
+            GameObject archCrystal = scenicCrystalPrefabs[(segIndex / 3) % scenicCrystalPrefabs.Length];
+            if (archCrystal != null)
+            {
+                SplineSample sample = new SplineSample();
+                segment.Evaluate(0.08f, ref sample);
+                Quaternion forwardRot = Quaternion.LookRotation(sample.forward, sample.up);
+
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    Vector3 archPos = sample.position + sample.right * (side * 12.5f) - sample.up * 3.5f;
+                    Quaternion archRot = forwardRot * Quaternion.Euler(0f, 0f, side * 26f);
+                    GameObject pillar = Instantiate(archCrystal, archPos, archRot, parent);
+                    pillar.transform.localScale = Vector3.one * 8.5f;
+                }
+            }
+        }
+    }
+
+    private void SpawnHazardBetween(Vector3 startPos, Vector3 endPos, SplineSample sample, Quaternion orientation, Transform parent)
+    {
+        Vector3 mid = Vector3.Lerp(startPos, endPos, 0.5f);
+        float sideSign = lastOffset.x >= 0f ? -1f : 1f;
+        float lateralOffset = sideSign * Random.Range(2.4f, 3.2f);
+        Vector3 hazardPos = mid + sample.right * lateralOffset + sample.up * Random.Range(-0.4f, 0.5f);
+
+        GameObject hazard = Instantiate(hazardPrefab, hazardPos, orientation, parent);
+        spawnedObstacles.Add(hazard);
+
+        var obs = hazard.GetComponent<ObstacleBase>();
+        if (obs != null)
+            obs.ResetObstacle();
     }
 
     private RingObstacle.RingType SelectRingType()
@@ -345,12 +619,20 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         }
     }
 
-    private Vector2 EvaluatePatternOffset(FlightPattern pattern, float t)
+    /// <summary>
+    /// Evaluates deterministic target (lateral, vertical) offset for any aerial FlightPattern.
+    /// </summary>
+    public static Vector2 EvaluatePatternOffset(
+        FlightPattern pattern,
+        float t,
+        Vector2 lateralRange,
+        Vector2 verticalRange)
     {
-        float midX = (lateralOffsetRange.x + lateralOffsetRange.y) * 0.5f;
-        float halfX = (lateralOffsetRange.y - lateralOffsetRange.x) * 0.45f;
-        float midY = (verticalOffsetRange.x + verticalOffsetRange.y) * 0.5f;
-        float halfY = (verticalOffsetRange.y - verticalOffsetRange.x) * 0.42f;
+        t = Mathf.Clamp01(t);
+        float midX = (lateralRange.x + lateralRange.y) * 0.5f;
+        float halfX = (lateralRange.y - lateralRange.x) * 0.45f;
+        float midY = (verticalRange.x + verticalRange.y) * 0.5f;
+        float halfY = (verticalRange.y - verticalRange.x) * 0.42f;
 
         switch (pattern)
         {
@@ -363,7 +645,7 @@ public class ObstacleSpawnerSimple : MonoBehaviour
             case FlightPattern.Slalom:
                 return new Vector2(
                     midX + Mathf.Sin(t * Mathf.PI * 2f) * halfX,
-                    midY + Random.Range(-0.6f, 0.6f)
+                    midY + Mathf.Cos(t * Mathf.PI) * halfY * 0.25f
                 );
 
             case FlightPattern.ClimbAndDive:
@@ -372,12 +654,27 @@ public class ObstacleSpawnerSimple : MonoBehaviour
                     midY + Mathf.Sin(t * Mathf.PI * 1.5f) * halfY
                 );
 
+            case FlightPattern.CorkscrewHelix:
+                return new Vector2(
+                    midX + Mathf.Cos(t * Mathf.PI * 2f) * halfX * 0.85f,
+                    midY + Mathf.Sin(t * Mathf.PI * 2f) * halfY * 0.85f
+                );
+
+            case FlightPattern.SkyDiveDrop:
+                return new Vector2(
+                    midX + Mathf.Sin(t * Mathf.PI) * halfX * 0.60f,
+                    Mathf.Lerp(midY + halfY * 0.95f, midY - halfY * 0.75f, t)
+                );
+
+            case FlightPattern.DoubleWave:
+                return new Vector2(
+                    midX + Mathf.Sin(t * Mathf.PI * 3f) * halfX * 0.90f,
+                    midY + Mathf.Cos(t * Mathf.PI * 2f) * halfY * 0.65f
+                );
+
             case FlightPattern.CenterGauntlet:
             default:
-                return new Vector2(
-                    midX + Random.Range(-0.9f, 0.9f),
-                    midY + Random.Range(-0.8f, 0.8f)
-                );
+                return new Vector2(midX, midY);
         }
     }
 

@@ -94,6 +94,29 @@ public static class PlayerDetectionUtility
     }
 
     /// <summary>
+    /// Get the cached player root transform, resolving CoreMovementController first to guarantee
+    /// we target the flight root rather than any tagged child mesh/bone.
+    /// </summary>
+    public static Transform GetOrFindPlayer()
+    {
+        if (cachedPlayer == null)
+        {
+            CoreMovementController movement = Object.FindFirstObjectByType<CoreMovementController>();
+            if (movement != null)
+            {
+                cachedPlayer = movement.transform;
+            }
+            else
+            {
+                GameObject playerObj = GameObject.FindGameObjectWithTag("Player");
+                if (playerObj != null)
+                    cachedPlayer = playerObj.transform;
+            }
+        }
+        return cachedPlayer;
+    }
+
+    /// <summary>
     /// Get the cached player transform (may be null)
     /// </summary>
     public static Transform GetCachedPlayer()

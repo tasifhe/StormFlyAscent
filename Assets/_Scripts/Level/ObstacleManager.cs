@@ -26,6 +26,8 @@ public class ObstacleManager : MonoBehaviour
     public System.Action<int, int> OnLivesChanged;
     public System.Action<int> OnCoinsChanged;
     public System.Action<string, Color> OnSpecialCallout;
+    public System.Action<int> OnNearMiss;
+    public System.Action<int> OnHazardSmashed;
 
     [Header("Combo System")]
     [Tooltip("Enable combo multiplier for consecutive successes")]
@@ -69,6 +71,8 @@ public class ObstacleManager : MonoBehaviour
     public BirdPerkType ActiveBirdPerk { get; private set; } = BirdPerkType.None;
     public bool IsStormWeatherActive => currentScore >= 700 || IsStormSurgeActive;
     public int ActiveLivesCapacity => maxFailures;
+    public int SessionNearMisses { get; private set; }
+    public int SessionHazardsSmashed { get; private set; }
 
     private int consecutiveSuccesses = 0;
     private float currentComboMultiplier = 1f;
@@ -336,6 +340,36 @@ public class ObstacleManager : MonoBehaviour
             OnSpecialCallout?.Invoke(message, color);
     }
 
+    public void RegisterNearMiss(int bonusPoints = 25)
+    {
+        SessionNearMisses++;
+        int earned = IsStormSurgeActive ? Mathf.RoundToInt(bonusPoints * surgeScoreMultiplier) : bonusPoints;
+        AddScore(earned);
+
+        SessionCoinsEarned += 1;
+        CustomizationManager.AddCoins(1);
+        OnCoinsChanged?.Invoke(SessionCoinsEarned);
+
+        if (!IsStormSurgeActive)
+            AddStormCharge(0.10f);
+
+        OnNearMiss?.Invoke(earned);
+        TriggerSpecialCallout($"NEAR MISS! +{earned}", new Color(0.271f, 0.941f, 1f, 1f));
+    }
+
+    public void RegisterHazardSmash(int bonusPoints = 30)
+    {
+        SessionHazardsSmashed++;
+        AddScore(bonusPoints);
+
+        SessionCoinsEarned += 1;
+        CustomizationManager.AddCoins(1);
+        OnCoinsChanged?.Invoke(SessionCoinsEarned);
+
+        OnHazardSmashed?.Invoke(bonusPoints);
+        TriggerSpecialCallout($"SMASH! +{bonusPoints}", new Color(1f, 0.847f, 0.302f, 1f));
+    }
+
     private void TriggerGameOver()
     {
         if (IsGameOver) return;
@@ -434,6 +468,8 @@ public class ObstacleManager : MonoBehaviour
         StormCharge = 0f;
         IsStormSurgeActive = false;
         surgeTimer = 0f;
+        SessionNearMisses = 0;
+        SessionHazardsSmashed = 0;
         ApplyActiveBirdPerk();
 
         OnScoreChanged?.Invoke(currentScore);

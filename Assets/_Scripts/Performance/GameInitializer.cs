@@ -8,7 +8,7 @@ using UnityEngine;
 public class GameInitializer : MonoBehaviour
 {
     [Header("Performance Systems")]
-    [SerializeField] private bool enableFPSCounter = true;
+    [SerializeField] private bool enableFPSCounter = false;
     [SerializeField] private bool enableOptimizations = true;
     [SerializeField] private bool enableObjectPooling = true;
     
@@ -17,12 +17,11 @@ public class GameInitializer : MonoBehaviour
     [SerializeField] private int manualTargetFPS = 60; // Used if autoDetect is false
     [SerializeField] private bool disableVSync = true;
     [SerializeField] private bool matchRefreshRate = true; // Try to match device screen refresh rate
-    [SerializeField] private int maxTargetFPS = -1; // -1 = uncapped, or set a limit like 120
+    [SerializeField] private int maxTargetFPS = 60; // Capped at 60 to avoid mobile thermal throttling
     
     [Header("Mobile Settings")]
     [SerializeField] private bool autoDetectQuality = true;
-    [SerializeField] private bool forceOptimizeForMobile = false;
-    
+
     [Header("Debug")]
     [SerializeField] private bool showInitLogs = true;
     
@@ -84,8 +83,8 @@ public class GameInitializer : MonoBehaviour
             CreateObjectPool();
         }
         
-        // 6. Apply mobile-specific optimizations
-        if (enableOptimizations && (Application.isMobilePlatform || forceOptimizeForMobile))
+        // 6. Apply mobile-specific optimizations (always enforce low-overhead physics & sleep policy)
+        if (enableOptimizations)
         {
             OptimizeForMobile(deviceTier);
         }
@@ -277,16 +276,18 @@ public class GameInitializer : MonoBehaviour
                 break;
                 
             case DeviceTier.Medium:
-                QualitySettings.shadowDistance = 35f;
+                QualitySettings.shadowDistance = 0f;
                 QualitySettings.pixelLightCount = 1;
-                QualitySettings.shadows = ShadowQuality.HardOnly;
-                Physics.defaultSolverIterations = 6;
+                QualitySettings.shadows = ShadowQuality.Disable;
+                Physics.defaultSolverIterations = 4;
                 break;
                 
             case DeviceTier.High:
             case DeviceTier.Ultra:
-                QualitySettings.shadowDistance = 50f;
+                QualitySettings.shadowDistance = 0f;
                 QualitySettings.pixelLightCount = 2;
+                QualitySettings.shadows = ShadowQuality.Disable;
+                Physics.defaultSolverIterations = 6;
                 break;
         }
         

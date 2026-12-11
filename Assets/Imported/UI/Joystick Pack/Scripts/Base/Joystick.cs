@@ -64,16 +64,27 @@ public class Joystick : MonoBehaviour, IPointerDownHandler, IDragHandler, IPoint
 
     public void OnDrag(PointerEventData eventData)
     {
+        if (canvas == null)
+            canvas = GetComponentInParent<Canvas>();
+
         cam = null;
-        if (canvas.renderMode == RenderMode.ScreenSpaceCamera)
+        if (canvas != null && canvas.renderMode == RenderMode.ScreenSpaceCamera)
             cam = canvas.worldCamera;
 
         Vector2 position = RectTransformUtility.WorldToScreenPoint(cam, background.position);
         Vector2 radius = background.sizeDelta / 2;
-        input = (eventData.position - position) / (radius * canvas.scaleFactor);
+        float scaleFactor = (canvas != null && canvas.scaleFactor > 0.0001f) ? canvas.scaleFactor : 1f;
+        input = (eventData.position - position) / (radius * scaleFactor);
         FormatInput();
         HandleInput(input.magnitude, input.normalized, radius, cam);
         handle.anchoredPosition = input * radius * handleRange;
+    }
+
+    protected void ResetInput()
+    {
+        input = Vector2.zero;
+        if (handle != null)
+            handle.anchoredPosition = Vector2.zero;
     }
 
     protected virtual void HandleInput(float magnitude, Vector2 normalised, Vector2 radius, Camera cam)
@@ -137,11 +148,22 @@ public class Joystick : MonoBehaviour, IPointerDownHandler, IDragHandler, IPoint
 
     protected Vector2 ScreenPointToAnchoredPosition(Vector2 screenPosition)
     {
+        if (baseRect == null)
+            baseRect = GetComponent<RectTransform>();
+        if (canvas == null)
+            canvas = GetComponentInParent<Canvas>();
+
+        cam = (canvas != null && canvas.renderMode == RenderMode.ScreenSpaceCamera)
+            ? canvas.worldCamera
+            : null;
+
         Vector2 localPoint = Vector2.zero;
         if (RectTransformUtility.ScreenPointToLocalPointInRectangle(baseRect, screenPosition, cam, out localPoint))
         {
-            Vector2 pivotOffset = baseRect.pivot * baseRect.sizeDelta;
-            return localPoint - (background.anchorMax * baseRect.sizeDelta) + pivotOffset;
+            Vector2 baseSize = baseRect.rect.size;
+            Vector2 pivotOffset = baseRect.pivot * baseSize;
+            Vector2 anchorCenter = (background.anchorMin + background.anchorMax) * 0.5f;
+            return localPoint - (anchorCenter * baseSize) + pivotOffset;
         }
         return Vector2.zero;
     }

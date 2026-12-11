@@ -340,5 +340,214 @@ namespace StormFlyAscent.Tests.EditMode
             Assert.AreEqual(1f, CoreMovementController.EvaluateLaunchFactor(1.6f, 0.6f, 1.6f), 0.001f);
             Assert.AreEqual(1f, CoreMovementController.EvaluateLaunchFactor(5f, 0.6f, 1.6f), 0.001f);
         }
+
+        [Test]
+        public void ObstacleManager_NearMissAndHazardSmashAwardScoreAndCharge()
+        {
+            ObstacleManager manager = Track(new GameObject("ObstacleManager")).AddComponent<ObstacleManager>();
+            int scoreBefore = manager.GetStats().score;
+            float chargeBefore = manager.StormCharge;
+
+            manager.RegisterNearMiss(25);
+            Assert.AreEqual(1, manager.SessionNearMisses);
+            Assert.AreEqual(scoreBefore + 25, manager.GetStats().score);
+            Assert.Greater(manager.StormCharge, chargeBefore);
+
+            manager.RegisterHazardSmash(30);
+            Assert.AreEqual(1, manager.SessionHazardsSmashed);
+            Assert.AreEqual(scoreBefore + 55, manager.GetStats().score);
+        }
+
+        [Test]
+        public void MissionManager_TracksProgressAwardsCoinsAndReplacesCompletedSlot()
+        {
+            MissionManager.ClearSavedMissions();
+            try
+            {
+                MissionManager missions = Track(new GameObject("MissionManager")).AddComponent<MissionManager>();
+                missions.InitializeIfNeeded();
+
+                Assert.AreEqual(MissionManager.SlotCount, missions.ActiveMissions.Length);
+                MissionSlot slot0 = missions.ActiveMissions[0];
+                Assert.IsNotNull(slot0);
+                Assert.IsFalse(slot0.completed);
+
+                int completedEvents = 0;
+                missions.OnMissionCompleted += _ => completedEvents++;
+
+                int coinsBefore = CustomizationManager.GetTotalCoins();
+                if (slot0.type == MissionType.ReachScore)
+                    missions.SetMissionProgressMax(MissionType.ReachScore, slot0.target);
+                else
+                    missions.AdvanceMissions(slot0.type, slot0.target);
+
+                Assert.IsTrue(slot0.completed);
+                Assert.IsTrue(slot0.completedThisRun);
+                Assert.GreaterOrEqual(completedEvents, 1);
+                Assert.GreaterOrEqual(CustomizationManager.GetTotalCoins(), coinsBefore + slot0.coinReward);
+
+                missions.PrepareMissionsForNewRun();
+                MissionSlot replaced = missions.ActiveMissions[0];
+                Assert.IsNotNull(replaced);
+                Assert.IsFalse(replaced.completed);
+                Assert.AreEqual(0, replaced.progress);
+            }
+            finally
+            {
+                MissionManager.ClearSavedMissions();
+            }
+        }
+
+        [Test]
+        public void ObstacleSpawnerSimple_AllSevenFlightPatternsEvaluateCleanlyWithinBounds()
+        {
+            Vector2 lateral = new Vector2(-3.5f, 3.5f);
+            Vector2 vertical = new Vector2(-0.5f, 5.5f);
+
+            foreach (ObstacleSpawnerSimple.FlightPattern pattern in
+                System.Enum.GetValues(typeof(ObstacleSpawnerSimple.FlightPattern)))
+            {
+                Vector2 prev = new Vector2(0f, 2.5f);
+                for (int step = 0; step <= 4; step++)
+                {
+                    float t = step * 0.25f;
+                    Vector2 raw = ObstacleSpawnerSimple.EvaluatePatternOffset(pattern, t, lateral, vertical);
+                    Assert.IsFalse(float.IsNaN(raw.x) || float.IsNaN(raw.y), $"NaN for {pattern} at t={t}");
+
+                    Vector2 clamped = ObstacleSpawnerSimple.ClampReachableOffset(
+                        prev, raw, lateral, vertical, 3.8f, 2.6f);
+                    Assert.GreaterOrEqual(clamped.x, lateral.x);
+                    Assert.LessOrEqual(clamped.x, lateral.y);
+                    Assert.GreaterOrEqual(clamped.y, vertical.x);
+                    Assert.LessOrEqual(clamped.y, vertical.y);
+                    prev = clamped;
+                }
+            }
+        }
+
+        [Test]
+        public void ObjectPool_RestoresPrefabScaleAcrossReuse()
+        {
+            ObjectPool pool = Track(new GameObject("ScalePool")).AddComponent<ObjectPool>();
+            GameObject prefab = Track(new GameObject("ScaledVFX"));
+            prefab.transform.localScale = new Vector3(2f, 2f, 2f);
+            prefab.SetActive(false);
+
+            GameObject first = Track(pool.Get(prefab));
+            Assert.AreEqual(new Vector3(2f, 2f, 2f), first.transform.localScale);
+
+            first.transform.localScale = new Vector3(0.45f, 0.45f, 0.45f);
+            pool.Return(first);
+
+            GameObject second = Track(pool.Get(prefab));
+            Assert.AreSame(first, second);
+            Assert.AreEqual(new Vector3(2f, 2f, 2f), second.transform.localScale);
+        }
+
+        [Test]
+        public void DynamicAtmosphereController_ZoneThresholdsPaceProgressionCleanly()
+        {
+            Assert.AreEqual(0, DynamicAtmosphereController.EvaluateZoneIndex(0));
+            Assert.AreEqual(0, DynamicAtmosphereController.EvaluateZoneIndex(799));
+            Assert.AreEqual(1, DynamicAtmosphereController.EvaluateZoneIndex(800));
+            Assert.AreEqual(1, DynamicAtmosphereController.EvaluateZoneIndex(1999));
+            Assert.AreEqual(2, DynamicAtmosphereController.EvaluateZoneIndex(2000));
+            Assert.AreEqual(2, DynamicAtmosphereController.EvaluateZoneIndex(3999));
+            Assert.AreEqual(3, DynamicAtmosphereController.EvaluateZoneIndex(4000));
+        }
+
+        [Test]
+        public void RingObstacle_EvaluatePlaneCrossingDistinguishesPerfectCleanRimAndMiss()
+        {
+            const float inner = 4.49f;
+            const float outer = 6.03f;
+            const float birdR = 0.55f;
+            const float perf = 0.45f;
+
+            Assert.AreEqual(RingObstacle.CrossingResult.PassPerfect,
+                RingObstacle.EvaluatePlaneCrossing(1.0f, inner, outer, birdR, perf));
+            Assert.AreEqual(RingObstacle.CrossingResult.PassClean,
+                RingObstacle.EvaluatePlaneCrossing(3.2f, inner, outer, birdR, perf));
+            Assert.AreEqual(RingObstacle.CrossingResult.HitBorder,
+                RingObstacle.EvaluatePlaneCrossing(5.2f, inner, outer, birdR, perf));
+            Assert.AreEqual(RingObstacle.CrossingResult.MissedOutside,
+                RingObstacle.EvaluatePlaneCrossing(8.0f, inner, outer, birdR, perf));
+        }
+
+        [Test]
+        public void ObstacleSpawnerSimple_SplitChoiceRingsHaveClearDaylightSeparation()
+        {
+            const float splitScale = 0.56f;
+            const float outerRadius = 6.03f * splitScale;
+
+            ObstacleSpawnerSimple.ComputeSplitGateOffsets(
+                4.2f, 0.4f, 4.6f, false,
+                out Vector2 safeOffset, out Vector2 riskOffset);
+
+            Assert.IsTrue(ObstacleSpawnerSimple.AreRingsSeparated(
+                new Vector3(safeOffset.x, safeOffset.y, 0f), outerRadius,
+                new Vector3(riskOffset.x, riskOffset.y, 0f), outerRadius, 2.0f));
+        }
+
+        [Test]
+        public void DynamicJoystick_OnPointerDownOnStretchedCanvasStartsNeutralZero()
+        {
+            GameObject canvasGo = Track(new GameObject("TestCanvas", typeof(RectTransform), typeof(Canvas)));
+            Canvas canvas = canvasGo.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            RectTransform canvasRt = canvasGo.GetComponent<RectTransform>();
+            canvasRt.sizeDelta = new Vector2(1080f, 1920f);
+            canvasRt.position = new Vector3(540f, 960f, 0f);
+
+            GameObject joyGo = Track(new GameObject("DynamicJoystick", typeof(RectTransform), typeof(DynamicJoystick)));
+            joyGo.transform.SetParent(canvasRt, false);
+            RectTransform joyRt = joyGo.GetComponent<RectTransform>();
+            joyRt.anchorMin = Vector2.zero;
+            joyRt.anchorMax = Vector2.one;
+            joyRt.sizeDelta = Vector2.zero;
+            joyRt.anchoredPosition = Vector2.zero;
+
+            GameObject bgGo = Track(new GameObject("Background", typeof(RectTransform)));
+            bgGo.transform.SetParent(joyRt, false);
+            RectTransform bgRt = bgGo.GetComponent<RectTransform>();
+            bgRt.anchorMin = new Vector2(0.5f, 0.5f);
+            bgRt.anchorMax = new Vector2(0.5f, 0.5f);
+            bgRt.pivot = new Vector2(0.5f, 0.5f);
+            bgRt.sizeDelta = new Vector2(256f, 256f);
+
+            GameObject handleGo = Track(new GameObject("Handle", typeof(RectTransform)));
+            handleGo.transform.SetParent(bgRt, false);
+            RectTransform handleRt = handleGo.GetComponent<RectTransform>();
+            handleRt.sizeDelta = new Vector2(128f, 128f);
+
+            DynamicJoystick joy = joyGo.GetComponent<DynamicJoystick>();
+            var so = new UnityEditor.SerializedObject(joy);
+            so.FindProperty("background").objectReferenceValue = bgRt;
+            so.FindProperty("handle").objectReferenceValue = handleRt;
+            so.ApplyModifiedPropertiesWithoutUndo();
+
+            Canvas.ForceUpdateCanvases();
+
+            var downEvent = new UnityEngine.EventSystems.PointerEventData(null)
+            {
+                position = new Vector2(540f, 400f)
+            };
+            joy.OnPointerDown(downEvent);
+
+            Assert.AreEqual(0f, joy.Horizontal, 0.001f);
+            Assert.AreEqual(0f, joy.Vertical, 0.001f);
+
+            // Dragging upward after initial touch must produce positive vertical input
+            var dragUpEvent = new UnityEngine.EventSystems.PointerEventData(null)
+            {
+                position = new Vector2(540f, 500f)
+            };
+            joy.OnDrag(dragUpEvent);
+            Assert.Greater(joy.Vertical, 0.5f);
+
+            joy.OnPointerUp(dragUpEvent);
+            Assert.AreEqual(0f, joy.Horizontal, 0.001f);
+            Assert.AreEqual(0f, joy.Vertical, 0.001f);
+        }
     }
 }

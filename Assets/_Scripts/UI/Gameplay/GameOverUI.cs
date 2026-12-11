@@ -28,6 +28,10 @@ public class GameOverUI : MonoBehaviour
     [SerializeField] private Image nextBirdProgressFill;
     [SerializeField] private TextMeshProUGUI nextBirdStatusText;
 
+    [Header("Missions Summary")]
+    [SerializeField] private GameObject missionsContainer;
+    [SerializeField] private TextMeshProUGUI missionsSummaryText;
+
     [Header("Buttons")]
     [SerializeField] private Button restartButton;
     [SerializeField] private Button mainMenuButton;
@@ -190,6 +194,7 @@ public class GameOverUI : MonoBehaviour
         }
 
         UpdateNextBirdProgress();
+        UpdateMissionsSummary();
 
         if (restartButton != null)
         {
@@ -249,6 +254,22 @@ public class GameOverUI : MonoBehaviour
                     .SetLink(gameObject)
             );
         }
+    }
+
+    private void UpdateMissionsSummary()
+    {
+        if (missionsContainer == null)
+            return;
+
+        if (MissionManager.Instance == null)
+        {
+            missionsContainer.SetActive(false);
+            return;
+        }
+
+        missionsContainer.SetActive(true);
+        if (missionsSummaryText != null)
+            missionsSummaryText.text = MissionManager.Instance.BuildSummaryRichText();
     }
 
     private void OnButtonClick(Button btn, System.Action action)

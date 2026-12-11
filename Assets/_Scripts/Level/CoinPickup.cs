@@ -18,6 +18,8 @@ public class CoinPickup : MonoBehaviour
     [SerializeField] private AudioClip collectSound;
     [SerializeField] private GameObject collectVfxPrefab;
 
+    public GameObject CollectVfxPrefab => collectVfxPrefab;
+
     private bool collected;
     private int arcIndex;
     private Transform cachedPlayer;
@@ -41,11 +43,7 @@ public class CoinPickup : MonoBehaviour
         transform.Rotate(0f, spinSpeed * Time.deltaTime, 0f, Space.Self);
 
         if (cachedPlayer == null)
-        {
-            GameObject playerObj = GameObject.FindGameObjectWithTag("Player");
-            if (playerObj != null)
-                cachedPlayer = playerObj.transform;
-        }
+            cachedPlayer = PlayerDetectionUtility.GetOrFindPlayer();
 
         if (cachedPlayer == null)
             return;
@@ -59,14 +57,15 @@ public class CoinPickup : MonoBehaviour
                 activeRadius = perkMagnetRadius;
         }
 
-        float dist = Vector3.Distance(transform.position, cachedPlayer.position);
-        if (dist <= collectDistance)
+        Vector3 toPlayer = cachedPlayer.position - transform.position;
+        float distSq = toPlayer.sqrMagnitude;
+        if (distSq <= collectDistance * collectDistance)
         {
             Collect();
             return;
         }
 
-        if (dist <= activeRadius)
+        if (distSq <= activeRadius * activeRadius)
         {
             transform.position = Vector3.MoveTowards(
                 transform.position,
