@@ -13,6 +13,8 @@ public class GameStartManager : MonoBehaviour
 
     [Header("Settings")]
     [SerializeField] private float maxWaitTime = 2.5f; // Reduced for faster restarts
+    [Tooltip("Longest time to wait for the loading overlay to fade before starting the countdown anyway.")]
+    [SerializeField] private float maxOverlayWait = 4f;
 
     private bool hasStarted = false;
     private CoreMovementController coreMovement;
@@ -126,7 +128,16 @@ public class GameStartManager : MonoBehaviour
             }
         }
 
-        // Game is already paused from Awake - start countdown immediately
+        // Let the loading overlay finish fading out so the countdown is actually visible.
+        // Capped so a stuck overlay can never block the run.
+        waitStart = Time.realtimeSinceStartup;
+        while (LoadingScreenManager.Instance != null && LoadingScreenManager.Instance.IsLoading &&
+               Time.realtimeSinceStartup - waitStart < maxOverlayWait)
+        {
+            yield return null;
+        }
+
+        // Game is already paused from Awake - start countdown now
         Debug.Log("[GameStartManager] Level ready, starting countdown NOW");
 
         // Start countdown if available, otherwise start game directly

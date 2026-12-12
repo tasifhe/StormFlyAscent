@@ -606,6 +606,108 @@ namespace StormFlyAscent.Tests.EditMode
         }
 
         [Test]
+        public void FlightPacingDirector_RampsSmoothlyAndKeepsWarmupGentle()
+        {
+            var director = new FlightPacingDirector();
+            director.SetSeed(7);
+
+            SegmentPlan first = director.PlanSegment(1);
+            Assert.AreEqual(0f, first.difficulty, 0.0001f, "Warm-up segments stay at zero difficulty");
+            Assert.AreEqual(ObstacleSpawnerSimple.FlightPattern.GentleArc, first.pattern);
+            Assert.AreEqual(0f, first.hazardChance);
+            Assert.AreEqual(0f, first.movingChance);
+
+            float prev = -1f;
+            for (int seg = 0; seg < 40; seg++)
+            {
+                float d = FlightPacingDirector.BaseDifficulty(seg, director.warmupSegments, director.rampSegments);
+                Assert.GreaterOrEqual(d, prev, "Base difficulty never drops");
+                Assert.LessOrEqual(d, 1f);
+                prev = d;
+            }
+            Assert.Greater(prev, 0.9f, "Late game approaches full difficulty");
+
+            SegmentPlan late = director.PlanSegment(30);
+            Assert.Less(late.ringScale, first.ringScale, "Rings shrink as difficulty rises");
+            Assert.Greater(late.minStepDistance, first.minStepDistance, "Rings spread further apart");
+        }
+
+        [Test]
+        public void FlightPacingDirector_InsertsBreathersBetweenIntensityWaves()
+        {
+            var director = new FlightPacingDirector { warmupSegments = 2, breatherEvery = 5 };
+            director.SetSeed(3);
+
+            int breathers = 0;
+            for (int seg = 0; seg <= 22; seg++)
+            {
+                SegmentPlan plan = director.PlanSegment(seg);
+                if (!plan.isBreather) continue;
+                breathers++;
+                Assert.AreEqual(0f, plan.hazardChance, "Breathers have no hazards");
+                Assert.AreEqual(0f, plan.movingChance, "Breathers have only static rings");
+                Assert.AreEqual(director.ringScaleRange.x, plan.ringScale, 0.0001f, "Breathers use the largest rings");
+            }
+            Assert.AreEqual(4, breathers, "Segments 7, 12, 17 and 22 are breathers");
+        }
+
+        [Test]
+        public void FlightPacingDirector_AdaptsToPlayerPerformance()
+        {
+            var struggling = new FlightPacingDirector();
+            var cruising = new FlightPacingDirector();
+            struggling.SetSeed(1);
+            cruising.SetSeed(1);
+
+            for (int i = 0; i < 10; i++)
+            {
+                struggling.RecordResult(i % 2 == 0); // 50% success
+                cruising.RecordResult(true);         // 100% success
+            }
+
+            Assert.Less(struggling.PerformanceScore, 0f);
+            Assert.Greater(cruising.PerformanceScore, 0f);
+
+            const int seg = 9; // not a breather
+            Assert.IsFalse(struggling.IsBreather(seg));
+            Assert.Less(struggling.PlanSegment(seg).difficulty, cruising.PlanSegment(seg).difficulty);
+        }
+
+        [Test]
+        public void FlightPacingDirector_PatternBagNeverRepeatsBackToBack()
+        {
+            var director = new FlightPacingDirector();
+            director.SetSeed(11);
+
+            ObstacleSpawnerSimple.FlightPattern? last = null;
+            for (int seg = 3; seg < 80; seg++)
+            {
+                SegmentPlan plan = director.PlanSegment(seg);
+                if (plan.isBreather) { last = null; continue; }
+                if (last.HasValue)
+                    Assert.AreNotEqual(last.Value, plan.pattern, $"Pattern repeated at segment {seg}");
+                last = plan.pattern;
+            }
+        }
+
+        [Test]
+        public void ObstacleManager_WarmupForgivesOnlyEarlyFailures()
+        {
+            Assert.IsTrue(ObstacleManager.ShouldForgiveWarmupFailure(1, 0, 4, 2));
+            Assert.IsTrue(ObstacleManager.ShouldForgiveWarmupFailure(4, 1, 4, 2));
+            Assert.IsFalse(ObstacleManager.ShouldForgiveWarmupFailure(3, 2, 4, 2), "Forgiveness budget used up");
+            Assert.IsFalse(ObstacleManager.ShouldForgiveWarmupFailure(5, 0, 4, 2), "Past the warm-up obstacles");
+            Assert.IsFalse(ObstacleManager.ShouldForgiveWarmupFailure(1, 0, 4, 0), "Disabled when budget is zero");
+        }
+
+        [Test]
+        public void VolumeIconSwitcher_TreatsZeroAsMuted()
+        {
+            Assert.IsTrue(VolumeIconSwitcher.IsMuted(0f, 0.001f));
+            Assert.IsFalse(VolumeIconSwitcher.IsMuted(0.85f, 0.001f));
+        }
+
+        [Test]
         public void CustomizationManager_LegacyStormEagleOwnersKeepTheirBird()
         {
             const string eagle = CustomizationManager.LegacyStarterSkinName;

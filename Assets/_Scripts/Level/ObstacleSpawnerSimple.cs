@@ -70,6 +70,12 @@ public class ObstacleSpawnerSimple : MonoBehaviour
     public bool scaleDifficulty = true;
     public float difficultyScaleRate = 0.1f;
 
+    [Header("Dynamic Pacing")]
+    [Tooltip("Plan each segment with FlightPacingDirector (smooth ramp, breathers, adaptive difficulty, pattern bag). " +
+             "When off, the legacy three-tier difficulty steps are used.")]
+    public bool usePacingDirector = true;
+    [SerializeField] private FlightPacingDirector pacing = new FlightPacingDirector();
+
     [Header("Coin Arcs, Special Rings & Choice Gates")]
     public GameObject coinPickupPrefab;
     public int coinsPerArc = 3;
@@ -111,11 +117,18 @@ public class ObstacleSpawnerSimple : MonoBehaviour
     private Vector3 lastSpawnedRingPosition;
     private bool hasLastRingPos = false;
     private bool spawnedHeartThisSegment = false;
+    private SegmentPlan currentPlan;
+    private bool hasCurrentPlan;
+    private ObstacleManager subscribedManager;
+
+    public FlightPacingDirector Pacing => pacing;
 
     private void OnEnable()
     {
         LevelGenerator.onSegmentCreated += OnSegmentCreated;
         pollRoutine = StartCoroutine(PollSegments());
+        pacing.Reset();
+        TrySubscribeToResults();
     }
 
     private void OnDisable()
@@ -126,6 +139,27 @@ public class ObstacleSpawnerSimple : MonoBehaviour
             StopCoroutine(pollRoutine);
             pollRoutine = null;
         }
+
+        if (subscribedManager != null)
+        {
+            subscribedManager.OnObstacleInteraction -= HandleObstacleResult;
+            subscribedManager = null;
+        }
+    }
+
+    private void TrySubscribeToResults()
+    {
+        if (subscribedManager != null || ObstacleManager.Instance == null)
+            return;
+        subscribedManager = ObstacleManager.Instance;
+        subscribedManager.OnObstacleInteraction += HandleObstacleResult;
+    }
+
+    private void HandleObstacleResult(ObstacleBase obstacle, bool success)
+    {
+        // Coins report through the same event; only rings and hazards say anything about flying skill.
+        if (obstacle is RingObstacle || obstacle is HazardObstacle)
+            pacing.RecordResult(success);
     }
 
     /// <summary>
@@ -137,6 +171,7 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         var wait = new WaitForSecondsRealtime(0.15f);
         while (true)
         {
+            TrySubscribeToResults();
             var generator = LevelGenerator.instance;
             if (generator != null && generator.segments != null)
             {
@@ -282,14 +317,32 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         float speedMin;
         float speedMax;
         FlightPattern pattern;
+        bool allowSplitThisSegment;
+        hasCurrentPlan = false;
 
-        if (!scaleDifficulty || segIndex <= 1)
+        if (usePacingDirector)
+        {
+            currentPlan = pacing.PlanSegment(segIndex);
+            hasCurrentPlan = true;
+            count = currentPlan.ringCount;
+            movingChance = currentPlan.movingChance;
+            speedMin = currentPlan.moveSpeedMin;
+            speedMax = currentPlan.moveSpeedMax;
+            pattern = currentPlan.pattern;
+            allowSplitThisSegment = enableSplitChoiceGates && count >= 4 && Random.value < currentPlan.splitGateChance;
+
+            if (enableDebugLogs)
+                Debug.Log($"[ObstacleSpawnerSimple] Segment {segIndex}: {(currentPlan.isBreather ? "BREATHER " : "")}{pattern} " +
+                          $"d={currentPlan.difficulty:F2} perf={pacing.PerformanceScore:F2} rings={count} scale={currentPlan.ringScale:F2}");
+        }
+        else if (!scaleDifficulty || segIndex <= 1)
         {
             count = Random.Range(3, 5);
             movingChance = 0f;
             speedMin = 1.2f;
             speedMax = 1.8f;
             pattern = FlightPattern.GentleArc;
+            allowSplitThisSegment = false;
         }
         else if (segIndex <= 4)
         {
@@ -305,6 +358,7 @@ public class ObstacleSpawnerSimple : MonoBehaviour
                 FlightPattern.SkyDiveDrop
             };
             pattern = midPatterns[segIndex % midPatterns.Length];
+            allowSplitThisSegment = enableSplitChoiceGates && segIndex >= 3 && count >= 4 && Random.value < 0.50f;
         }
         else
         {
@@ -319,11 +373,11 @@ public class ObstacleSpawnerSimple : MonoBehaviour
             if (pick == lastPatternIndex)
                 pick = (pick + 1 + Random.Range(0, patternCount - 1)) % patternCount;
             pattern = (FlightPattern)pick;
+            allowSplitThisSegment = enableSplitChoiceGates && segIndex >= 3 && count >= 4 && Random.value < 0.50f;
         }
 
         lastPatternIndex = (int)pattern;
 
-        bool allowSplitThisSegment = enableSplitChoiceGates && segIndex >= 3 && count >= 4 && Random.value < 0.50f;
         int splitIndex = allowSplitThisSegment ? count / 2 : -1;
 
         for (int i = 0; i < count; i++)
@@ -363,7 +417,7 @@ public class ObstacleSpawnerSimple : MonoBehaviour
             desired,
             lateralOffsetRange,
             verticalOffsetRange,
-            minStepDistance,
+            hasCurrentPlan ? currentPlan.minStepDistance : minStepDistance,
             maxStepLateral,
             maxStepVertical
         );
@@ -391,22 +445,24 @@ public class ObstacleSpawnerSimple : MonoBehaviour
             if (ring != null)
             {
                 RingObstacle.RingType type = (enableColorRings && segIndex >= 1)
-                    ? SelectRingType()
+                    ? SelectRingType(hasCurrentPlan ? currentPlan.specialRingChance : 0.42f)
                     : RingObstacle.RingType.Standard;
-                ring.ConfigureRingType(type, ringScaleMultiplier);
+                ring.ConfigureRingType(type, hasCurrentPlan ? currentPlan.ringScale : ringScaleMultiplier);
             }
         }
 
         if (coinPickupPrefab != null && hasLastRingPos && coinsPerArc > 0 &&
             (lastSpawnedRingPosition - spawnPosition).sqrMagnitude < 95f * 95f)
         {
-            SpawnCoinArc(lastSpawnedRingPosition, spawnPosition, rotation, parent);
+            int arcCoins = hasCurrentPlan && currentPlan.isBreather ? coinsPerArc + 2 : coinsPerArc;
+            SpawnCoinArc(lastSpawnedRingPosition, spawnPosition, rotation, parent, arcCoins);
         }
 
-        if (enableHazards && hazardPrefab != null && segIndex >= 2 && hasLastRingPos)
+        float hazardChance = hasCurrentPlan ? currentPlan.hazardChance : (segIndex >= 2 ? hazardSpawnChance : 0f);
+        if (enableHazards && hazardPrefab != null && hasLastRingPos && hazardChance > 0f)
         {
             float distSq = (lastSpawnedRingPosition - spawnPosition).sqrMagnitude;
-            if (distSq >= 36f * 36f && distSq <= 95f * 95f && Random.value < hazardSpawnChance)
+            if (distSq >= 36f * 36f && distSq <= 95f * 95f && Random.value < hazardChance)
             {
                 SpawnHazardBetween(lastSpawnedRingPosition, spawnPosition, sample, rotation, parent);
             }
@@ -479,7 +535,7 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         if (coinPickupPrefab != null && hasLastRingPos && coinsPerArc > 0 &&
             (lastSpawnedRingPosition - safePos).sqrMagnitude < 95f * 95f)
         {
-            SpawnCoinArc(lastSpawnedRingPosition, safePos, rotation, parent);
+            SpawnCoinArc(lastSpawnedRingPosition, safePos, rotation, parent, coinsPerArc);
         }
 
         lastOffset = safeOffset;
@@ -621,7 +677,8 @@ public class ObstacleSpawnerSimple : MonoBehaviour
             obs.ResetObstacle();
     }
 
-    private RingObstacle.RingType SelectRingType()
+    /// <param name="specialChance">Chance (0..1) that a ring is Turbo/Gold instead of Standard.</param>
+    private RingObstacle.RingType SelectRingType(float specialChance)
     {
         if (!spawnedHeartThisSegment && ObstacleManager.Instance != null &&
             ObstacleManager.Instance.RemainingLives <= 2 && Random.value < 0.28f)
@@ -631,18 +688,20 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         }
 
         float roll = Random.value;
-        if (roll < 0.58f)
+        float standardShare = 1f - Mathf.Clamp01(specialChance);
+        if (roll < standardShare)
             return RingObstacle.RingType.Standard;
-        if (roll < 0.82f)
-            return RingObstacle.RingType.TurboWind;
-        return RingObstacle.RingType.RiskGold;
+        // Of the special rings, ~57% Turbo and ~43% Gold.
+        return roll < standardShare + Mathf.Clamp01(specialChance) * 0.57f
+            ? RingObstacle.RingType.TurboWind
+            : RingObstacle.RingType.RiskGold;
     }
 
-    private void SpawnCoinArc(Vector3 startPos, Vector3 endPos, Quaternion orientation, Transform parent)
+    private void SpawnCoinArc(Vector3 startPos, Vector3 endPos, Quaternion orientation, Transform parent, int coinCount)
     {
-        for (int c = 0; c < coinsPerArc; c++)
+        for (int c = 0; c < coinCount; c++)
         {
-            float t = (c + 1f) / (coinsPerArc + 1f);
+            float t = (c + 1f) / (coinCount + 1f);
             Vector3 arcPos = Vector3.Lerp(startPos, endPos, t) + Vector3.up * (Mathf.Sin(t * Mathf.PI) * 0.8f);
             GameObject coinObj = Instantiate(coinPickupPrefab, arcPos, orientation, parent);
             spawnedObstacles.Add(coinObj);

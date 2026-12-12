@@ -126,6 +126,21 @@
   - Skipping a ring entirely costs nothing; confirm that's intended.
   - 35 `Find*` calls and several singletons remain in committed code.
 
+## 5c. Cleanup, Flow & Dynamic Pacing (2026-12-12, pushed)
+- **Unused asset purge (`1eb0be31`):** removed every asset not reachable from the build scenes, Resources, project settings or level/bird data (~1.6 GB). This included Level 2, StormFly_lv 3/Test, `FinottiGames`, demo content, docs and unused shaders. Layer Lab GUI Pro-CasualGame sprites and fonts were kept for UI work. Verified: 0 missing references.
+- **Dynamic level pacing:** `Assets/_Scripts/Level/FlightPacingDirector.cs` is a plain C# planner, serialized on `ObstacleSpawnerSimple` as `pacing`. It provides:
+  - an exponential difficulty ramp after 2 warm-up segments;
+  - a breather segment every 5 (large static rings, no hazards, extra coins, more special rings);
+  - adaptation to the last 10 ring/hazard results (eases up to −0.25, pushes up to +0.15);
+  - a shuffle bag of flight patterns that unlock with difficulty and never repeat back to back;
+  - ring scale, spacing, moving-ring chance, hazard rate and split-gate chance scaled by difficulty.
+  `usePacingDirector = false` restores the legacy three-tier steps.
+- **Onboarding:** `ObstacleManager` forgives the first 2 failures within a run's first 4 obstacles and shows a "STEER THROUGH THE RINGS!" callout (play mode only; the rule is `ShouldForgiveWarmupFailure`).
+- **Loading → countdown:** `GameStartManager` waits (capped at 4 s) for `LoadingScreenManager` to finish fading before the countdown, so the countdown is visible. `MenuSceneManager.simulateProgress` is off in Main Menu.
+- **Volume icons:** `VolumeIconSwitcher` keeps Music/SFX icons in sync with their sliders (Main Menu settings and advanced settings, Level 1 pause menu). Music previously always showed "muted".
+- **Editor note:** the Game view now has a "Portrait 1080x1920" preset; use it for UI checks.
+- **Tests:** 39/39.
+
 ## 6. Suggested Next Steps
 1. **Stage & Commit in Logical Chunks** when the user asks (e.g., (a) unused asset cleanup, (b) cliff variants + props + audio, (c) 11-bird catalog + vertex-color birds + Eagle texture rework, (d) Pigeon-first unlock hierarchy + Layer Lab UI overhaul + trail/anti-AFK fixes + tests). Remember: never add AI/Co-Authored-By trailers.
 2. **Polish Remaining UI Screens with Layer Lab `GUI Pro-CasualGame`:**

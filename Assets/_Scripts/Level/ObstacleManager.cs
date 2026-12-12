@@ -59,6 +59,21 @@ public class ObstacleManager : MonoBehaviour
     [SerializeField] private float damageGraceDuration = 1.1f;
     public bool enableDamageGracePeriod = true;
 
+    [Header("Onboarding")]
+    [Tooltip("Failures forgiven (no heart lost) at the very start of a run, while the player learns to steer.")]
+    [SerializeField, Min(0)] private int warmupForgivenFailures = 2;
+    [Tooltip("Forgiveness only applies to the first N obstacles of a run.")]
+    [SerializeField, Min(0)] private int warmupObstacleCount = 4;
+    private int warmupFailuresForgiven;
+
+    /// <summary>
+    /// True while a failure should be forgiven as part of the run's warm-up.
+    /// </summary>
+    public static bool ShouldForgiveWarmupFailure(int obstaclesSoFar, int forgivenSoFar, int warmupObstacles, int maxForgiven)
+    {
+        return obstaclesSoFar <= warmupObstacles && forgivenSoFar < maxForgiven;
+    }
+
     [Header("Rewards & Debug")]
     [Tooltip("Coins awarded per successful obstacle pass")]
     [SerializeField] private int coinsPerObstacle = 1;
@@ -266,6 +281,15 @@ public class ObstacleManager : MonoBehaviour
     {
         if (Application.isPlaying && enableDamageGracePeriod && IsInDamageGracePeriod(Time.time, invulnerableUntil))
             return false;
+
+        if (Application.isPlaying && ShouldForgiveWarmupFailure(totalObstaclesPassed, warmupFailuresForgiven, warmupObstacleCount, warmupForgivenFailures))
+        {
+            warmupFailuresForgiven++;
+            consecutiveSuccesses = 0;
+            currentComboMultiplier = 1f;
+            TriggerSpecialCallout("STEER THROUGH THE RINGS!", new Color(0.45f, 0.92f, 1f, 1f));
+            return false;
+        }
 
         if (HasStormShield)
         {
@@ -490,6 +514,7 @@ public class ObstacleManager : MonoBehaviour
         IsStormSurgeActive = false;
         surgeTimer = 0f;
         invulnerableUntil = -10f;
+        warmupFailuresForgiven = 0;
         SessionNearMisses = 0;
         SessionHazardsSmashed = 0;
         ApplyActiveBirdPerk();

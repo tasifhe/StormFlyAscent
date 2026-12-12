@@ -1577,6 +1577,7 @@ GameObject:
   - component: {fileID: 145681917}
   - component: {fileID: 145681919}
   - component: {fileID: 145681918}
+  - component: {fileID: 145681920}
   m_Layer: 5
   m_Name: Icon
   m_TagString: Untagged
@@ -1641,6 +1642,22 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 145681916}
   m_CullTransparentMesh: 0
+--- !u!114 &145681920
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 145681916}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 538c350222e66c84d9b9f04b828b92eb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VolumeIconSwitcher
+  slider: {fileID: 1280935099}
+  onSprite: {fileID: 21300000, guid: eb165af05aa2e4ab2bcad217611774b8, type: 3}
+  offSprite: {fileID: 21300000, guid: b1f42bbbfffc44202b66381ab8b622ee, type: 3}
+  muteThreshold: 0.001
 --- !u!1 &155366951
 GameObject:
   m_ObjectHideFlags: 0
@@ -1901,6 +1918,8 @@ MonoBehaviour:
   useGameOverSystem: 1
   damageGraceDuration: 1.1
   enableDamageGracePeriod: 1
+  warmupForgivenFailures: 2
+  warmupObstacleCount: 4
   coinsPerObstacle: 1
   enableDebugLogs: 0
 --- !u!4 &185015842
@@ -6191,6 +6210,20 @@ MonoBehaviour:
   ringScaleMultiplier: 0.72
   scaleDifficulty: 1
   difficultyScaleRate: 0.1
+  usePacingDirector: 1
+  pacing:
+    rampSegments: 9
+    warmupSegments: 2
+    breatherEvery: 5
+    maxEase: 0.25
+    maxPush: 0.15
+    performanceWindow: 10
+    ringCountRange: {x: 3, y: 6}
+    ringScaleRange: {x: 0.86, y: 0.66}
+    minStepRange: {x: 3.4, y: 5}
+    movingChanceRange: {x: 0, y: 0.65}
+    moveSpeedRange: {x: 1.2, y: 3.4}
+    hazardChanceRange: {x: 0, y: 0.65}
   coinPickupPrefab: {fileID: 4005436807376376409, guid: e630476b92701c645901a4d488367ca3, type: 3}
   coinsPerArc: 3
   enableColorRings: 1
@@ -9707,6 +9740,7 @@ MonoBehaviour:
   character: {fileID: 0}
   countdownController: {fileID: 943511055}
   maxWaitTime: 5
+  maxOverlayWait: 4
 --- !u!114 &943511055
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -14048,6 +14082,7 @@ GameObject:
   - component: {fileID: 1356449458}
   - component: {fileID: 1356449460}
   - component: {fileID: 1356449459}
+  - component: {fileID: 1356449461}
   m_Layer: 5
   m_Name: Icon
   m_TagString: Untagged
@@ -14112,6 +14147,22 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1356449457}
   m_CullTransparentMesh: 0
+--- !u!114 &1356449461
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1356449457}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 538c350222e66c84d9b9f04b828b92eb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::VolumeIconSwitcher
+  slider: {fileID: 497595642}
+  onSprite: {fileID: 21300000, guid: 901d64fc6ad9d44799c2ad0fd4f182d2, type: 3}
+  offSprite: {fileID: 21300000, guid: 78757b0623f3b4309b7cc69c4769ae37, type: 3}
+  muteThreshold: 0.001
 --- !u!1 &1369548136
 GameObject:
   m_ObjectHideFlags: 0
