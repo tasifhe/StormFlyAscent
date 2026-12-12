@@ -45,9 +45,11 @@ public class RingObstacle : ObstacleBase
     [SerializeField] private bool useAnalyticalPlaneDetection = true;
     [SerializeField] private float innerHoleRadius = 4.49f;
     [SerializeField] private float outerRimRadius = 6.03f;
-    [SerializeField] private float birdCoreRadius = 0.55f;
-    [SerializeField] private float perfectZoneRatio = 0.45f;
-    [SerializeField] private float perkPerfectZoneRatio = 0.62f;
+    [SerializeField] private float birdVisualOffsetY = 0.38f;
+    [SerializeField] private float birdWingHalfWidth = 1.45f;
+    [SerializeField] private float birdBodyHalfHeight = 0.65f;
+    [SerializeField] private float perfectZoneRatio = 0.50f;
+    [SerializeField] private float perkPerfectZoneRatio = 0.68f;
 
     public RingType CurrentRingType => ringType;
     public GameObject SuccessVfxPrefab => successVfxPrefab;
@@ -112,13 +114,15 @@ public class RingObstacle : ObstacleBase
         if (!useAnalyticalPlaneDetection || hasBeenTriggered || Time.deltaTime <= 0f)
             return;
 
+        // Must be the steering flight body (Player GFX), not the spline-following root.
         if (cachedPlayer == null)
-            cachedPlayer = PlayerDetectionUtility.GetOrFindPlayer();
+            cachedPlayer = PlayerDetectionUtility.GetFlightBody();
 
         if (cachedPlayer == null)
             return;
 
-        Vector3 localPos = transform.InverseTransformPoint(cachedPlayer.position);
+        Vector3 testWorldPos = cachedPlayer.position + cachedPlayer.up * birdVisualOffsetY;
+        Vector3 localPos = transform.InverseTransformPoint(testWorldPos);
 
         if (!hasPrevLocalPos)
         {
@@ -141,19 +145,26 @@ public class RingObstacle : ObstacleBase
             float t = Mathf.Abs(dz) > 0.0001f ? Mathf.Clamp01(-prevLocalPos.z / dz) : 0.5f;
             float crossX = Mathf.Lerp(prevLocalPos.x, localPos.x, t);
             float crossY = Mathf.Lerp(prevLocalPos.y, localPos.y, t);
-            float radialDist = Mathf.Sqrt(crossX * crossX + crossY * crossY);
+
+            // The hole is circular, so express the crossing point in the banked bird's own axes
+            // and the wingspan ellipse follows the roll.
+            Vector3 birdRightLocal = transform.InverseTransformDirection(cachedPlayer.right);
+            RotateIntoBirdFrame(ref crossX, ref crossY, birdRightLocal.x, birdRightLocal.y);
 
             float scale = Mathf.Max(0.25f, Mathf.Abs(transform.lossyScale.x));
-            float localBirdR = birdCoreRadius / scale;
+            float localWingHalfW = birdWingHalfWidth / scale;
+            float localBodyHalfH = birdBodyHalfHeight / scale;
             float activePerfectRatio = (ObstacleManager.Instance != null && ObstacleManager.Instance.ActiveBirdPerk == BirdPerkType.WiderPerfectWindow)
                 ? perkPerfectZoneRatio
                 : perfectZoneRatio;
 
-            CrossingResult result = EvaluatePlaneCrossing(
-                radialDist,
+            CrossingResult result = EvaluateEllipticalPlaneCrossing(
+                crossX,
+                crossY,
                 innerHoleRadius,
                 outerRimRadius,
-                localBirdR,
+                localWingHalfW,
+                localBodyHalfH,
                 activePerfectRatio
             );
 
@@ -186,7 +197,67 @@ public class RingObstacle : ObstacleBase
     }
 
     /// <summary>
-    /// Classifies a player's ring plane crossing given local-space radial offset from center.
+    /// Classifies a player's ring plane crossing given local-space elliptical bird footprint (wingspan vs torso height).
+    /// Accurately catches wingtip/edge strikes on the ring frame while letting clean inner passes score.
+    /// </summary>
+    public static CrossingResult EvaluateEllipticalPlaneCrossing(
+        float crossX,
+        float crossY,
+        float innerHoleR,
+        float outerRimR,
+        float localWingHalfW,
+        float localBodyHalfH,
+        float perfectRatio)
+    {
+        float centerDist = Mathf.Sqrt(crossX * crossX + crossY * crossY);
+        float birdExtent;
+        if (centerDist > 0.0001f)
+        {
+            float ux = crossX / centerDist;
+            float uy = crossY / centerDist;
+            birdExtent = Mathf.Sqrt((ux * localWingHalfW) * (ux * localWingHalfW) +
+                                    (uy * localBodyHalfH) * (uy * localBodyHalfH));
+        }
+        else
+        {
+            birdExtent = Mathf.Max(localWingHalfW, localBodyHalfH);
+        }
+
+        float birdOuterReach = centerDist + birdExtent;
+        float birdInnerReach = Mathf.Max(0f, centerDist - birdExtent);
+
+        if (centerDist <= innerHoleR * Mathf.Clamp01(perfectRatio) && birdOuterReach <= innerHoleR)
+            return CrossingResult.PassPerfect;
+
+        if (birdOuterReach <= innerHoleR)
+            return CrossingResult.PassClean;
+
+        if (birdInnerReach <= outerRimR)
+            return CrossingResult.HitBorder;
+
+        return CrossingResult.MissedOutside;
+    }
+
+    /// <summary>
+    /// Rotates a ring-plane point into the frame of a bird whose wing axis projects onto the ring plane as
+    /// (rightX, rightY). A degenerate projection (bird perpendicular to the plane) leaves the point unchanged.
+    /// </summary>
+    public static void RotateIntoBirdFrame(ref float x, ref float y, float rightX, float rightY)
+    {
+        float len = Mathf.Sqrt(rightX * rightX + rightY * rightY);
+        if (len < 0.0001f)
+            return;
+
+        float c = rightX / len;
+        float s = rightY / len;
+        float rx = x * c + y * s;
+        float ry = -x * s + y * c;
+        x = rx;
+        y = ry;
+    }
+
+    /// <summary>
+    /// Radial wrapper over EvaluateEllipticalPlaneCrossing for symmetric radius checks.
     /// </summary>
     public static CrossingResult EvaluatePlaneCrossing(
         float radialDist,
@@ -195,16 +266,7 @@ public class RingObstacle : ObstacleBase
         float localBirdR,
         float perfectRatio)
     {
-        if (radialDist <= innerHoleR * Mathf.Clamp01(perfectRatio))
-            return CrossingResult.PassPerfect;
-
-        if (radialDist <= innerHoleR - localBirdR * 0.25f)
-            return CrossingResult.PassClean;
-
-        if (radialDist <= outerRimR + localBirdR * 0.75f)
-            return CrossingResult.HitBorder;
-
-        return CrossingResult.MissedOutside;
+        return EvaluateEllipticalPlaneCrossing(radialDist, 0f, innerHoleR, outerRimR, localBirdR, localBirdR, perfectRatio);
     }
 
     public void ConfigureRingType(RingType type, float customScaleMult = 1f)

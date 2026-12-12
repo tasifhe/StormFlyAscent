@@ -19,6 +19,7 @@ public class AudioManager : MonoBehaviour
     [SerializeField] private float musicFadeDuration = 1.0f;
 
     private Coroutine activeFadeCoroutine;
+    private float targetMusicPitch = 1f;
 
     private void Awake()
     {
@@ -58,6 +59,20 @@ public class AudioManager : MonoBehaviour
         pitchedSfxSource.loop = false;
         pitchedSfxSource.playOnAwake = false;
         pitchedSfxSource.volume = sfxSource.volume;
+    }
+
+    private void Update()
+    {
+        if (musicSource != null && Mathf.Abs(musicSource.pitch - targetMusicPitch) > 0.001f)
+        {
+            float t = 1f - Mathf.Exp(-3.5f * Time.unscaledDeltaTime);
+            musicSource.pitch = Mathf.Lerp(musicSource.pitch, targetMusicPitch, t);
+        }
+    }
+
+    public void SetMusicIntensity(bool surging)
+    {
+        targetMusicPitch = surging ? 1.07f : 1.0f;
     }
 
     #region Music Control

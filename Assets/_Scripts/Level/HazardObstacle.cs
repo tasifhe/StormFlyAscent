@@ -11,8 +11,8 @@ public class HazardObstacle : ObstacleBase
     [SerializeField] private float spinSpeed = 45f;
     [SerializeField] private float bobAmplitude = 0.35f;
     [SerializeField] private float bobSpeed = 2.0f;
-    [SerializeField] private float hitRadiusXZ = 1.20f;
-    [SerializeField] private float hitHalfHeight = 2.10f;
+    [SerializeField] private float hitRadiusXZ = 0.88f;
+    [SerializeField] private float hitHalfHeight = 1.90f;
     [SerializeField] private float baseNearMissRadius = 3.6f;
     [SerializeField] private float crowNearMissRadius = 4.8f;
     [SerializeField] private int nearMissPoints = 25;
@@ -65,7 +65,7 @@ public class HazardObstacle : ObstacleBase
             return;
 
         if (cachedPlayer == null)
-            cachedPlayer = PlayerDetectionUtility.GetOrFindPlayer();
+            cachedPlayer = PlayerDetectionUtility.GetFlightBody();
 
         if (cachedPlayer == null)
             return;

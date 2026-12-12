@@ -99,8 +99,15 @@ public class CoreMovementController : MonoBehaviour
         return Mathf.Lerp(Mathf.Clamp(startFactor, 0.1f, 1f), 1f, smooth);
     }
 
+    /// <summary>
+    /// The transform that steers laterally/vertically and banks (Player GFX). The root only follows the spline.
+    /// </summary>
+    public Transform FlightBody => playerTransform != null ? playerTransform : transform;
+
     private void Awake()
     {
+        PlayerDetectionUtility.RegisterPlayer(transform, FlightBody);
+
         splineRunner = GetComponent<Runner>();
         if (splineRunner != null)
             baseFollowSpeed = splineRunner.followSpeed;

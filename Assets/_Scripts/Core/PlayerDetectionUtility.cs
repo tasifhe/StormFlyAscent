@@ -7,8 +7,12 @@ using Dreamteck.Forever;
 /// </summary>
 public static class PlayerDetectionUtility
 {
-    // Cached player transform for performance
+    // Cached player root transform (identity: tag, collider ancestry)
     private static Transform cachedPlayer;
+
+    // Cached transform that actually steers through the world (Player GFX under the spline-following root).
+    // Positional checks (ring crossing, hazard hits, coin pickup) must use this, not the root.
+    private static Transform cachedFlightBody;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStatics()
@@ -91,6 +95,28 @@ public static class PlayerDetectionUtility
     public static void ClearCache()
     {
         cachedPlayer = null;
+        cachedFlightBody = null;
+    }
+
+    /// <summary>
+    /// Registers the player root and the steering flight body. Called by CoreMovementController on Awake.
+    /// </summary>
+    public static void RegisterPlayer(Transform root, Transform flightBody)
+    {
+        if (root != null)
+            cachedPlayer = root;
+        cachedFlightBody = flightBody != null ? flightBody : root;
+    }
+
+    /// <summary>
+    /// The transform whose world position is the bird's real position (moves with steering).
+    /// Falls back to the player root when no flight body is registered.
+    /// </summary>
+    public static Transform GetFlightBody()
+    {
+        if (cachedFlightBody != null)
+            return cachedFlightBody;
+        return GetOrFindPlayer();
     }
 
     /// <summary>

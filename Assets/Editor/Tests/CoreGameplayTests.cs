@@ -462,7 +462,7 @@ namespace StormFlyAscent.Tests.EditMode
             const float inner = 4.49f;
             const float outer = 6.03f;
             const float birdR = 0.55f;
-            const float perf = 0.45f;
+            const float perf = 0.50f;
 
             Assert.AreEqual(RingObstacle.CrossingResult.PassPerfect,
                 RingObstacle.EvaluatePlaneCrossing(1.0f, inner, outer, birdR, perf));
@@ -471,22 +471,194 @@ namespace StormFlyAscent.Tests.EditMode
             Assert.AreEqual(RingObstacle.CrossingResult.HitBorder,
                 RingObstacle.EvaluatePlaneCrossing(5.2f, inner, outer, birdR, perf));
             Assert.AreEqual(RingObstacle.CrossingResult.MissedOutside,
-                RingObstacle.EvaluatePlaneCrossing(8.0f, inner, outer, birdR, perf));
+                RingObstacle.EvaluatePlaneCrossing(7.0f, inner, outer, birdR, perf));
+        }
+
+        [Test]
+        public void RingObstacle_EvaluateEllipticalPlaneCrossingCatchesWingtipRimHits()
+        {
+            const float inner = 4.49f;
+            const float outer = 6.03f;
+            const float wingHalfW = 1.45f;
+            const float bodyHalfH = 0.65f;
+            const float perf = 0.50f;
+
+            Assert.AreEqual(RingObstacle.CrossingResult.PassPerfect,
+                RingObstacle.EvaluateEllipticalPlaneCrossing(0f, 0f, inner, outer, wingHalfW, bodyHalfH, perf));
+            Assert.AreEqual(RingObstacle.CrossingResult.PassClean,
+                RingObstacle.EvaluateEllipticalPlaneCrossing(2.5f, 0f, inner, outer, wingHalfW, bodyHalfH, perf));
+            // 3.3 + 1.45 = 4.75 > 4.49 -> wingtip hits inside ring rim
+            Assert.AreEqual(RingObstacle.CrossingResult.HitBorder,
+                RingObstacle.EvaluateEllipticalPlaneCrossing(3.3f, 0f, inner, outer, wingHalfW, bodyHalfH, perf));
+            // Vertical offset uses smaller torso half-height: 3.6 + 0.65 = 4.25 <= 4.49 -> clean pass
+            Assert.AreEqual(RingObstacle.CrossingResult.PassClean,
+                RingObstacle.EvaluateEllipticalPlaneCrossing(0f, 3.6f, inner, outer, wingHalfW, bodyHalfH, perf));
+            // 4.1 + 0.65 = 4.75 > 4.49 -> torso hits top/bottom rim
+            Assert.AreEqual(RingObstacle.CrossingResult.HitBorder,
+                RingObstacle.EvaluateEllipticalPlaneCrossing(0f, 4.1f, inner, outer, wingHalfW, bodyHalfH, perf));
+            // 7.2 - 1.45 = 5.75 <= 6.03 -> wing clips outside edge of ring
+            Assert.AreEqual(RingObstacle.CrossingResult.HitBorder,
+                RingObstacle.EvaluateEllipticalPlaneCrossing(7.2f, 0f, inner, outer, wingHalfW, bodyHalfH, perf));
+            // 7.6 - 1.45 = 6.15 > 6.03 -> cleanly outside
+            Assert.AreEqual(RingObstacle.CrossingResult.MissedOutside,
+                RingObstacle.EvaluateEllipticalPlaneCrossing(7.6f, 0f, inner, outer, wingHalfW, bodyHalfH, perf));
+        }
+
+        [Test]
+        public void ObstacleManager_DamageGracePeriodBlocksImmediateDoubleHit()
+        {
+            Assert.IsTrue(ObstacleManager.IsInDamageGracePeriod(10.0f, 11.1f));
+            Assert.IsFalse(ObstacleManager.IsInDamageGracePeriod(11.1f, 11.1f));
+            Assert.IsFalse(ObstacleManager.IsInDamageGracePeriod(12.0f, 11.1f));
+        }
+
+        [Test]
+        public void ObstacleManager_FailureRaisesInteractionEventAndCostsLife()
+        {
+            ObstacleManager manager = Track(new GameObject("ObstacleManager")).AddComponent<ObstacleManager>();
+            RingObstacle ring = Track(new GameObject("Ring")).AddComponent<RingObstacle>();
+            manager.maxFailures = 3;
+            manager.useGameOverSystem = true;
+
+            int failureEvents = 0;
+            manager.OnObstacleInteraction += (obstacle, success) => { if (!success) failureEvents++; };
+
+            int livesBefore = manager.RemainingLives;
+            manager.OnObstaclePassed(ring, false);
+
+            Assert.AreEqual(1, failureEvents, "A failure that costs a life must raise OnObstacleInteraction(false)");
+            Assert.AreEqual(livesBefore - 1, manager.RemainingLives);
+        }
+
+        [Test]
+        public void PlayerDetectionUtility_FlightBodyIsTheSteeringTransformNotTheRoot()
+        {
+            Transform root = Track(new GameObject("PlayerRoot")).transform;
+            Transform body = Track(new GameObject("Player GFX")).transform;
+            body.SetParent(root, false);
+            body.localPosition = new Vector3(3f, 2f, 0f);
+
+            PlayerDetectionUtility.RegisterPlayer(root, body);
+            Assert.AreSame(body, PlayerDetectionUtility.GetFlightBody());
+            Assert.AreSame(root, PlayerDetectionUtility.GetCachedPlayer());
+
+            PlayerDetectionUtility.RegisterPlayer(root, null);
+            Assert.AreSame(root, PlayerDetectionUtility.GetFlightBody(), "Falls back to the root when no body is given");
+
+            PlayerDetectionUtility.ClearCache();
+            Assert.IsNull(PlayerDetectionUtility.GetCachedPlayer());
+        }
+
+        [Test]
+        public void CoreMovementController_RegistersSteeringBodyAsFlightBody()
+        {
+            GameObject root = Track(new GameObject("Player"));
+            Transform gfx = new GameObject("Player GFX").transform;
+            gfx.SetParent(root.transform, false);
+
+            root.SetActive(false);
+            CoreMovementController movement = root.AddComponent<CoreMovementController>();
+            var so = new UnityEditor.SerializedObject(movement);
+            so.FindProperty("playerTransform").objectReferenceValue = gfx;
+            so.ApplyModifiedPropertiesWithoutUndo();
+
+            Assert.AreSame(gfx, movement.FlightBody);
+        }
+
+        [Test]
+        public void RingObstacle_RotateIntoBirdFrameFollowsBank()
+        {
+            // Level bird: unchanged
+            float x = 1.5f, y = -2f;
+            RingObstacle.RotateIntoBirdFrame(ref x, ref y, 1f, 0f);
+            Assert.AreEqual(1.5f, x, 0.0001f);
+            Assert.AreEqual(-2f, y, 0.0001f);
+
+            // Bird banked 90deg (wings vertical): a point straight above is along the wing axis
+            x = 0f; y = 3f;
+            RingObstacle.RotateIntoBirdFrame(ref x, ref y, 0f, 1f);
+            Assert.AreEqual(3f, x, 0.0001f);
+            Assert.AreEqual(0f, y, 0.0001f);
+
+            // Degenerate projection leaves the point untouched
+            x = 0.7f; y = 0.4f;
+            RingObstacle.RotateIntoBirdFrame(ref x, ref y, 0f, 0f);
+            Assert.AreEqual(0.7f, x, 0.0001f);
+            Assert.AreEqual(0.4f, y, 0.0001f);
+        }
+
+        [Test]
+        public void RingObstacle_BankedWingsClipRimThatLevelWingsClear()
+        {
+            const float inner = 4.49f, outer = 6.03f, wing = 2.0f, body = 0.65f, perfect = 0.5f;
+
+            // Level bird 3m above center: short body axis points at the rim -> clean pass
+            float x = 0f, y = 3f;
+            RingObstacle.RotateIntoBirdFrame(ref x, ref y, 1f, 0f);
+            Assert.AreEqual(RingObstacle.CrossingResult.PassClean,
+                RingObstacle.EvaluateEllipticalPlaneCrossing(x, y, inner, outer, wing, body, perfect));
+
+            // Same spot, bird banked 90deg: wingtip now points at the rim -> border hit
+            x = 0f; y = 3f;
+            RingObstacle.RotateIntoBirdFrame(ref x, ref y, 0f, 1f);
+            Assert.AreEqual(RingObstacle.CrossingResult.HitBorder,
+                RingObstacle.EvaluateEllipticalPlaneCrossing(x, y, inner, outer, wing, body, perfect));
+        }
+
+        [Test]
+        public void CustomizationManager_LegacyStormEagleOwnersKeepTheirBird()
+        {
+            const string eagle = CustomizationManager.LegacyStarterSkinName;
+
+            Assert.IsTrue(CustomizationManager.ShouldGrantLegacyStarter(false, false, eagle, true), "Old save with Storm Eagle equipped");
+            Assert.IsTrue(CustomizationManager.ShouldGrantLegacyStarter(false, false, "", true), "Old save that played but never stored a skin");
+
+            Assert.IsFalse(CustomizationManager.ShouldGrantLegacyStarter(false, false, "", false), "Fresh install");
+            Assert.IsFalse(CustomizationManager.ShouldGrantLegacyStarter(false, false, "Sky Pigeon", true), "Current-version save");
+            Assert.IsFalse(CustomizationManager.ShouldGrantLegacyStarter(true, false, eagle, true), "Already migrated");
+            Assert.IsFalse(CustomizationManager.ShouldGrantLegacyStarter(false, true, eagle, true), "Already unlocked");
+        }
+
+        [Test]
+        public void BirdTrailController_FindsWingtipAndTailBonesOnAllCatalogBirds()
+        {
+            var catalog = UnityEditor.AssetDatabase.LoadAssetAtPath<BirdCatalog>("Assets/Data/Birds/BirdCatalog.asset");
+            Assert.IsNotNull(catalog, "BirdCatalog.asset missing");
+            Assert.GreaterOrEqual(catalog.birds.Count, 11);
+
+            foreach (BirdSkin bird in catalog.birds)
+            {
+                Assert.IsNotNull(bird.birdPrefab, $"Missing birdPrefab on {bird.skinName}");
+                bool found = BirdTrailController.TryFindBirdTrailAnchors(
+                    bird.birdPrefab.transform,
+                    out Transform leftWing,
+                    out Transform rightWing,
+                    out Transform tailAnchor);
+
+                Assert.IsTrue(found, $"Failed to locate wing anchors on {bird.skinName}");
+                Assert.IsNotNull(leftWing, $"Missing left wingtip on {bird.skinName}");
+                Assert.IsNotNull(rightWing, $"Missing right wingtip on {bird.skinName}");
+                Assert.IsNotNull(tailAnchor, $"Missing tail anchor on {bird.skinName}");
+            }
         }
 
         [Test]
         public void ObstacleSpawnerSimple_SplitChoiceRingsHaveClearDaylightSeparation()
         {
-            const float splitScale = 0.56f;
+            const float splitScale = 0.68f;
             const float outerRadius = 6.03f * splitScale;
+            const float zStagger = 6.5f;
 
             ObstacleSpawnerSimple.ComputeSplitGateOffsets(
-                4.2f, 0.4f, 4.6f, false,
+                4.4f, 0.2f, 5.0f, false,
                 out Vector2 safeOffset, out Vector2 riskOffset);
 
+            Vector3 safePos = new Vector3(safeOffset.x, safeOffset.y, -zStagger * 0.5f);
+            Vector3 riskPos = new Vector3(riskOffset.x, riskOffset.y, zStagger * 0.5f);
+
             Assert.IsTrue(ObstacleSpawnerSimple.AreRingsSeparated(
-                new Vector3(safeOffset.x, safeOffset.y, 0f), outerRadius,
-                new Vector3(riskOffset.x, riskOffset.y, 0f), outerRadius, 2.0f));
+                safePos, outerRadius,
+                riskPos, outerRadius, 2.0f));
         }
 
         [Test]
@@ -548,6 +720,173 @@ namespace StormFlyAscent.Tests.EditMode
             joy.OnPointerUp(dragUpEvent);
             Assert.AreEqual(0f, joy.Horizontal, 0.001f);
             Assert.AreEqual(0f, joy.Vertical, 0.001f);
+        }
+
+        [Test]
+        public void BirdTrailController_ShiftParticlesTranslatesByNegativeDelta()
+        {
+            var particles = new ParticleSystem.Particle[3];
+            particles[0].position = new Vector3(10f, 5f, 1000f);
+            particles[1].position = new Vector3(-2f, 1.5f, 995f);
+            particles[2].position = new Vector3(0f, 0f, 999f);
+
+            Vector3 delta = new Vector3(0f, 0f, 1000f);
+            BirdTrailController.ShiftParticles(particles, 2, delta);
+
+            Assert.AreEqual(new Vector3(10f, 5f, 0f), particles[0].position);
+            Assert.AreEqual(new Vector3(-2f, 1.5f, -5f), particles[1].position);
+            // Count = 2 stops before index 2
+            Assert.AreEqual(new Vector3(0f, 0f, 999f), particles[2].position);
+        }
+
+        [Test]
+        public void ObstacleSpawnerSimple_EnforceMinimumStepPreventsAdjacentIdenticalRings()
+        {
+            Vector2 lateralRange = new Vector2(-4.6f, 4.6f);
+            Vector2 verticalRange = new Vector2(-1.2f, 6.2f);
+            const float minStep = 4.2f;
+
+            Vector2 prev = new Vector2(0f, 2.5f);
+            for (int i = 0; i < 40; i++)
+            {
+                Vector2 next = ObstacleSpawnerSimple.EnforceMinimumStep(
+                    prev, prev, lateralRange, verticalRange, minStep, 6.2f, 4.6f);
+
+                Assert.GreaterOrEqual(Vector2.Distance(prev, next), minStep - 0.01f);
+                Assert.GreaterOrEqual(next.x, lateralRange.x);
+                Assert.LessOrEqual(next.x, lateralRange.y);
+                Assert.GreaterOrEqual(next.y, verticalRange.x);
+                Assert.LessOrEqual(next.y, verticalRange.y);
+                prev = next;
+            }
+        }
+
+        [Test]
+        public void ObstacleSpawnerSimple_StationaryBirdFailsMajorityOfGeneratedRings()
+        {
+            Vector2 lateralRange = new Vector2(-4.6f, 4.6f);
+            Vector2 verticalRange = new Vector2(-1.2f, 6.2f);
+            const float ringScale = 0.72f;
+            float innerRadius = 4.49f * ringScale;
+            float outerRadius = 6.03f * ringScale;
+            const float wingHalfW = 1.45f;
+            const float bodyHalfH = 0.65f;
+
+            Vector2 idleBird = new Vector2(0f, 1.5f);
+            Vector2 prev = new Vector2(-3.2f, 3.8f);
+            int passes = 0;
+            const int totalRings = 200;
+
+            for (int i = 0; i < totalRings; i++)
+            {
+                var pattern = (ObstacleSpawnerSimple.FlightPattern)(i % 7);
+                float t = (i % 5) / 4f;
+                Vector2 raw = ObstacleSpawnerSimple.EvaluatePatternOffset(pattern, t, lateralRange, verticalRange);
+                Vector2 clamped = ObstacleSpawnerSimple.ClampReachableOffset(prev, raw, lateralRange, verticalRange, 6.2f, 4.6f);
+                Vector2 finalOffset = ObstacleSpawnerSimple.EnforceMinimumStep(
+                    prev, clamped, lateralRange, verticalRange, 4.2f, 6.2f, 4.6f);
+                prev = finalOffset;
+
+                var result = RingObstacle.EvaluateEllipticalPlaneCrossing(
+                    idleBird.x - finalOffset.x,
+                    idleBird.y - finalOffset.y,
+                    innerRadius,
+                    outerRadius,
+                    wingHalfW,
+                    bodyHalfH,
+                    0.5f);
+
+                if (result == RingObstacle.CrossingResult.PassPerfect ||
+                    result == RingObstacle.CrossingResult.PassClean)
+                {
+                    passes++;
+                }
+            }
+
+            float passRate = (float)passes / totalRings;
+            Assert.LessOrEqual(passRate, 0.30f, $"Stationary bird pass rate was {passRate:P1}");
+        }
+
+        [Test]
+        public void BirdCatalog_UnlockHierarchyStartsAtPigeonWithValidSequentialChain()
+        {
+            var catalog = UnityEditor.AssetDatabase.LoadAssetAtPath<BirdCatalog>("Assets/Data/Birds/BirdCatalog.asset");
+            Assert.IsNotNull(catalog, "BirdCatalog.asset missing");
+            Assert.AreEqual(11, catalog.birds.Count);
+
+            BirdSkin starter = catalog.birds[0];
+            Assert.AreEqual("Sky Pigeon", starter.skinName);
+            Assert.IsTrue(starter.IsStarter);
+            Assert.AreEqual(0, starter.cost);
+            Assert.IsTrue(starter.isUnlocked);
+
+            Assert.AreEqual("Storm Eagle", catalog.birds[catalog.birds.Count - 1].skinName);
+
+            var seen = new HashSet<string> { starter.skinName };
+            int prevCost = starter.cost;
+            int prevScore = starter.requiredBestScore;
+
+            for (int i = 1; i < catalog.birds.Count; i++)
+            {
+                BirdSkin bird = catalog.birds[i];
+                Assert.IsFalse(bird.IsStarter, $"{bird.skinName} should not be a free starter");
+                Assert.IsFalse(bird.isUnlocked, $"{bird.skinName} should start locked");
+                Assert.IsTrue(seen.Contains(bird.requiresSkinName),
+                    $"{bird.skinName} prerequisite '{bird.requiresSkinName}' must appear earlier in catalog");
+                Assert.GreaterOrEqual(bird.cost, prevCost);
+                Assert.GreaterOrEqual(bird.requiredBestScore, prevScore);
+
+                prevCost = bird.cost;
+                prevScore = bird.requiredBestScore;
+                seen.Add(bird.skinName);
+            }
+        }
+
+        [Test]
+        public void BirdCatalog_GetUnlockStatus_EnforcesPrereqScoreAndCoins()
+        {
+            var starter = new BirdSkin
+            {
+                skinName = "Sky Pigeon",
+                cost = 0,
+                requiresSkinName = "",
+                requiredBestScore = 0
+            };
+            var tier1 = new BirdSkin
+            {
+                skinName = "Spark Sparrow",
+                cost = 40,
+                requiresSkinName = "Sky Pigeon",
+                requiredBestScore = 250
+            };
+            var tier2 = new BirdSkin
+            {
+                skinName = "Sky Bluebird",
+                cost = 70,
+                requiresSkinName = "Spark Sparrow",
+                requiredBestScore = 500
+            };
+
+            bool NoneExtraUnlocked(string name) => name == "Sky Pigeon";
+            bool SparrowUnlocked(string name) => name == "Sky Pigeon" || name == "Spark Sparrow";
+
+            Assert.AreEqual(BirdUnlockStatus.Unlocked,
+                BirdCatalog.GetUnlockStatus(starter, NoneExtraUnlocked, 0, 0, out _));
+
+            Assert.AreEqual(BirdUnlockStatus.NeedsPrerequisite,
+                BirdCatalog.GetUnlockStatus(tier2, NoneExtraUnlocked, 9999, 9999, out _));
+
+            Assert.AreEqual(BirdUnlockStatus.NeedsScore,
+                BirdCatalog.GetUnlockStatus(tier1, NoneExtraUnlocked, 100, 9999, out _));
+
+            Assert.AreEqual(BirdUnlockStatus.NeedsCoins,
+                BirdCatalog.GetUnlockStatus(tier1, NoneExtraUnlocked, 300, 20, out _));
+
+            Assert.AreEqual(BirdUnlockStatus.Purchasable,
+                BirdCatalog.GetUnlockStatus(tier1, NoneExtraUnlocked, 300, 40, out _));
+
+            Assert.AreEqual(BirdUnlockStatus.Unlocked,
+                BirdCatalog.GetUnlockStatus(tier1, SparrowUnlocked, 0, 0, out _));
         }
     }
 }

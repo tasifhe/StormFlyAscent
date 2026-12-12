@@ -165,11 +165,13 @@ MonoBehaviour:
   successMaterial: {fileID: 0}
   failMaterial: {fileID: 0}
   successSound: {fileID: 0}
-  failSound: {fileID: 0}
+  failSound: {fileID: 8300000, guid: 4b4dd7245f6104c8c8eb07ccf6b386ed, type: 3}
   enableDebugLogs: 0
   spinSpeed: 45
   bobAmplitude: 0.35
   bobSpeed: 2
+  hitRadiusXZ: 0.88
+  hitHalfHeight: 1.9
   baseNearMissRadius: 3.6
   crowNearMissRadius: 4.8
   nearMissPoints: 25

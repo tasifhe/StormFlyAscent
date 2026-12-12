@@ -20,7 +20,12 @@ public class CustomizationManager : MonoBehaviour
     [SerializeField] private Image showcaseBorder;
     [SerializeField] private Transform birdPreview3D;
     [SerializeField] private TextMeshProUGUI selectedBirdName;
+    [SerializeField] private TextMeshProUGUI selectedBirdTierText;
     [SerializeField] private TextMeshProUGUI selectedBirdDescription;
+    [SerializeField] private TextMeshProUGUI unlockRequirementText;
+    [SerializeField] private UIProgressBar speedProgressBar;
+    [SerializeField] private UIProgressBar agilityProgressBar;
+    [SerializeField] private UIProgressBar stabilityProgressBar;
     [SerializeField] private Image speedFillBar;
     [SerializeField] private Image agilityFillBar;
     [SerializeField] private Image stabilityFillBar;
@@ -30,6 +35,10 @@ public class CustomizationManager : MonoBehaviour
     [SerializeField] private GameObject skinButtonPrefab;
     [SerializeField] private Button selectButton;
     [SerializeField] private TextMeshProUGUI selectButtonText;
+    [SerializeField] private Image selectButtonImage;
+    [SerializeField] private Sprite btnYellowSprite;
+    [SerializeField] private Sprite btnGreenSprite;
+    [SerializeField] private Sprite btnGraySprite;
 
     [Header("Bird Roster")]
     [SerializeField] private BirdCatalog birdCatalog;
@@ -42,6 +51,7 @@ public class CustomizationManager : MonoBehaviour
     {
         public BirdSkin skin;
         public GameObject root;
+        public Image previewImage;
         public GameObject selectedFrame;
         public GameObject lockIcon;
         public TextMeshProUGUI costText;
@@ -56,6 +66,51 @@ public class CustomizationManager : MonoBehaviour
 
     private const string EQUIPPED_SKIN_KEY = "EquippedSkin";
     private const string COINS_KEY = "PlayerCoins";
+    private const string HIGH_SCORE_KEY = "HighScore";
+
+    public static int GetBestScore() => PlayerPrefs.GetInt(HIGH_SCORE_KEY, 0);
+
+    // Before the Pigeon-first unlock chain, Storm Eagle was the free starter and never got an unlock key.
+    public const string LegacyStarterSkinName = "Storm Eagle";
+    private const string PROGRESSION_V2_MIGRATED_KEY = "ProgressionV2Migrated";
+
+    /// <summary>
+    /// True when a save from the old free-Storm-Eagle catalog should keep Storm Eagle unlocked.
+    /// Old builds always saved EquippedSkin; a new install cannot equip Storm Eagle without unlocking it,
+    /// and only old builds can leave a HighScore with no EquippedSkin.
+    /// </summary>
+    public static bool ShouldGrantLegacyStarter(bool alreadyMigrated, bool legacyStarterUnlocked, string equippedSkin, bool hasPlayedBefore)
+    {
+        if (alreadyMigrated || legacyStarterUnlocked)
+            return false;
+        if (equippedSkin == LegacyStarterSkinName)
+            return true;
+        return string.IsNullOrEmpty(equippedSkin) && hasPlayedBefore;
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    private static void MigrateLegacyProgression()
+    {
+        if (PlayerPrefs.GetInt(PROGRESSION_V2_MIGRATED_KEY, 0) == 1)
+            return;
+
+        if (ShouldGrantLegacyStarter(
+                false,
+                IsSkinUnlocked(LegacyStarterSkinName),
+                GetEquippedSkinName(),
+                PlayerPrefs.HasKey(HIGH_SCORE_KEY)))
+        {
+            PlayerPrefs.SetInt("Skin_" + LegacyStarterSkinName + "_Unlocked", 1);
+        }
+
+        PlayerPrefs.SetInt(PROGRESSION_V2_MIGRATED_KEY, 1);
+        PlayerPrefs.Save();
+    }
+
+    public static bool IsSkinUnlocked(BirdSkin skin)
+    {
+        return skin != null && (skin.IsStarter || IsSkinUnlocked(skin.skinName));
+    }
 
     private List<BirdSkin> ActiveSkins =>
         birdCatalog != null && birdCatalog.birds != null && birdCatalog.birds.Count > 0
@@ -122,7 +177,7 @@ public class CustomizationManager : MonoBehaviour
             if (skin == null) continue;
             string unlockKey = "Skin_" + skin.skinName + "_Unlocked";
 
-            if (skin.cost == 0)
+            if (skin.IsStarter)
             {
                 skin.isUnlocked = true;
             }
@@ -131,7 +186,7 @@ public class CustomizationManager : MonoBehaviour
                 skin.isUnlocked = PlayerPrefs.GetInt(unlockKey, 0) == 1;
             }
 
-            if (skin.skinName == equippedSkinName)
+            if (skin.skinName == equippedSkinName && skin.isUnlocked)
             {
                 equippedSkin = skin;
             }
@@ -145,6 +200,7 @@ public class CustomizationManager : MonoBehaviour
                 {
                     equippedSkin = skin;
                     PlayerPrefs.SetString(EQUIPPED_SKIN_KEY, skin.skinName);
+                    PlayerPrefs.Save();
                     break;
                 }
             }
@@ -198,6 +254,7 @@ public class CustomizationManager : MonoBehaviour
             {
                 skin = skin,
                 root = buttonObj,
+                previewImage = previewImage,
                 selectedFrame = buttonObj.transform.Find("SelectedFrame")?.gameObject,
                 lockIcon = buttonObj.transform.Find("LockIcon")?.gameObject,
                 costText = buttonObj.transform.Find("CostText")?.GetComponent<TextMeshProUGUI>(),
@@ -211,9 +268,22 @@ public class CustomizationManager : MonoBehaviour
 
     private void RefreshSkinButtonStates()
     {
+        int bestScore = GetBestScore();
+        int coins = GetPlayerCoins();
+
         foreach (var entry in skinButtonEntries)
         {
             if (entry.skin == null) continue;
+
+            BirdUnlockStatus status = BirdCatalog.GetUnlockStatus(
+                entry.skin,
+                IsSkinUnlocked,
+                bestScore,
+                coins,
+                out _);
+
+            bool unlocked = status == BirdUnlockStatus.Unlocked;
+            entry.skin.isUnlocked = unlocked;
 
             if (entry.selectedFrame != null)
             {
@@ -222,25 +292,50 @@ public class CustomizationManager : MonoBehaviour
 
             if (entry.lockIcon != null)
             {
-                entry.lockIcon.SetActive(!entry.skin.isUnlocked);
+                entry.lockIcon.SetActive(!unlocked);
+            }
+
+            if (entry.previewImage != null)
+            {
+                if (unlocked)
+                    entry.previewImage.color = Color.white;
+                else if (status == BirdUnlockStatus.NeedsPrerequisite)
+                    entry.previewImage.color = new Color(0.55f, 0.60f, 0.68f, 0.85f);
+                else
+                    entry.previewImage.color = new Color(0.82f, 0.86f, 0.92f, 0.95f);
             }
 
             if (entry.costText != null)
             {
-                if (entry.skin.isUnlocked)
+                if (unlocked)
                 {
                     entry.costText.gameObject.SetActive(false);
+                }
+                else if (status == BirdUnlockStatus.NeedsPrerequisite)
+                {
+                    entry.costText.gameObject.SetActive(true);
+                    entry.costText.text = $"TIER {entry.skin.unlockTier}";
+                    entry.costText.color = new Color(0.70f, 0.78f, 0.90f, 1f);
+                }
+                else if (status == BirdUnlockStatus.NeedsScore)
+                {
+                    entry.costText.gameObject.SetActive(true);
+                    entry.costText.text = $"{entry.skin.requiredBestScore:N0} PTS";
+                    entry.costText.color = new Color(0.45f, 0.92f, 1f, 1f);
                 }
                 else
                 {
                     entry.costText.gameObject.SetActive(true);
                     entry.costText.text = entry.skin.cost.ToString();
+                    entry.costText.color = status == BirdUnlockStatus.Purchasable
+                        ? new Color(0.32f, 1f, 0.56f, 1f)
+                        : new Color(1f, 0.84f, 0.28f, 1f);
                 }
             }
 
             if (entry.equippedIndicator != null)
             {
-                entry.equippedIndicator.SetActive(entry.skin == equippedSkin);
+                entry.equippedIndicator.SetActive(unlocked && entry.skin == equippedSkin);
             }
         }
     }
@@ -294,6 +389,15 @@ public class CustomizationManager : MonoBehaviour
             selectedBirdName.text = skin.skinName.ToUpperInvariant();
         }
 
+        if (selectedBirdTierText != null)
+        {
+            string familyLabel = BirdCatalog.GetFamilyDisplayName(skin.family);
+            selectedBirdTierText.text = skin.unlockTier == 0
+                ? "STARTER BIRD"
+                : $"TIER {skin.unlockTier} · {familyLabel}";
+            selectedBirdTierText.color = skin.accentColor;
+        }
+
         if (selectedBirdDescription != null)
         {
             if (!string.IsNullOrEmpty(skin.perkSummary))
@@ -302,9 +406,49 @@ public class CustomizationManager : MonoBehaviour
                 selectedBirdDescription.text = skin.description;
         }
 
-        AnimateStatBar(speedFillBar, skin.speedStat);
-        AnimateStatBar(agilityFillBar, skin.agilityStat);
-        AnimateStatBar(stabilityFillBar, skin.stabilityStat);
+        if (unlockRequirementText != null)
+        {
+            BirdUnlockStatus status = BirdCatalog.GetUnlockStatus(
+                skin, IsSkinUnlocked, GetBestScore(), GetPlayerCoins(), out _);
+
+            if (status == BirdUnlockStatus.Unlocked)
+            {
+                unlockRequirementText.gameObject.SetActive(false);
+            }
+            else
+            {
+                unlockRequirementText.gameObject.SetActive(true);
+                if (status == BirdUnlockStatus.NeedsPrerequisite)
+                {
+                    unlockRequirementText.text = $"LOCKED · UNLOCK {skin.requiresSkinName.ToUpperInvariant()} FIRST ({skin.cost:N0} COINS)";
+                    unlockRequirementText.color = new Color(0.72f, 0.80f, 0.94f, 1f);
+                }
+                else if (status == BirdUnlockStatus.NeedsScore)
+                {
+                    unlockRequirementText.text = $"BEST SCORE {GetBestScore():N0}/{skin.requiredBestScore:N0} · {skin.cost:N0} COINS";
+                    unlockRequirementText.color = new Color(0.45f, 0.92f, 1f, 1f);
+                }
+                else if (status == BirdUnlockStatus.NeedsCoins)
+                {
+                    unlockRequirementText.text = $"COST: {skin.cost:N0} COINS (HAVE {GetPlayerCoins():N0})";
+                    unlockRequirementText.color = new Color(1f, 0.84f, 0.30f, 1f);
+                }
+                else
+                {
+                    unlockRequirementText.text = $"READY TO UNLOCK FOR {skin.cost:N0} COINS!";
+                    unlockRequirementText.color = new Color(0.32f, 1f, 0.56f, 1f);
+                }
+            }
+        }
+
+        if (speedProgressBar != null) speedProgressBar.SetValue(skin.speedStat, true);
+        else AnimateStatBar(speedFillBar, skin.speedStat);
+
+        if (agilityProgressBar != null) agilityProgressBar.SetValue(skin.agilityStat, true);
+        else AnimateStatBar(agilityFillBar, skin.agilityStat);
+
+        if (stabilityProgressBar != null) stabilityProgressBar.SetValue(skin.stabilityStat, true);
+        else AnimateStatBar(stabilityFillBar, skin.stabilityStat);
 
         RefreshSkinButtonStates();
         UpdateSelectButton();
@@ -325,20 +469,23 @@ public class CustomizationManager : MonoBehaviour
         if (selectButton == null || currentlySelectedSkin == null)
             return;
 
-        if (!currentlySelectedSkin.isUnlocked)
+        BirdUnlockStatus status = BirdCatalog.GetUnlockStatus(
+            currentlySelectedSkin,
+            IsSkinUnlocked,
+            GetBestScore(),
+            GetPlayerCoins(),
+            out string reason);
+
+        if (status != BirdUnlockStatus.Unlocked)
         {
-            int coins = GetPlayerCoins();
-            if (coins >= currentlySelectedSkin.cost)
+            selectButton.interactable = true; // Allow click for purchase or audio/shake feedback
+            if (selectButtonText != null)
+                selectButtonText.text = reason;
+
+            if (selectButtonImage != null)
             {
-                selectButton.interactable = true;
-                if (selectButtonText != null)
-                    selectButtonText.text = $"UNLOCK ({currentlySelectedSkin.cost} COINS)";
-            }
-            else
-            {
-                selectButton.interactable = true; // Allow click for error feedback sound
-                if (selectButtonText != null)
-                    selectButtonText.text = $"NEED {currentlySelectedSkin.cost} COINS";
+                Sprite target = status == BirdUnlockStatus.Purchasable ? btnGreenSprite : btnGraySprite;
+                if (target != null) selectButtonImage.sprite = target;
             }
         }
         else if (currentlySelectedSkin == equippedSkin)
@@ -346,12 +493,18 @@ public class CustomizationManager : MonoBehaviour
             selectButton.interactable = false;
             if (selectButtonText != null)
                 selectButtonText.text = "EQUIPPED";
+
+            if (selectButtonImage != null && btnGraySprite != null)
+                selectButtonImage.sprite = btnGraySprite;
         }
         else
         {
             selectButton.interactable = true;
             if (selectButtonText != null)
                 selectButtonText.text = "EQUIP BIRD";
+
+            if (selectButtonImage != null && btnYellowSprite != null)
+                selectButtonImage.sprite = btnYellowSprite;
         }
     }
 
@@ -406,8 +559,14 @@ public class CustomizationManager : MonoBehaviour
     private bool TryUnlockSkin(BirdSkin skin)
     {
         int coins = GetPlayerCoins();
+        BirdUnlockStatus status = BirdCatalog.GetUnlockStatus(
+            skin,
+            IsSkinUnlocked,
+            GetBestScore(),
+            coins,
+            out _);
 
-        if (coins >= skin.cost)
+        if (status == BirdUnlockStatus.Purchasable)
         {
             SetPlayerCoins(coins - skin.cost);
 
@@ -417,6 +576,7 @@ public class CustomizationManager : MonoBehaviour
             PlayerPrefs.Save();
 
             UpdateCurrencyDisplay();
+            SelectSkin(skin);
             return true;
         }
 

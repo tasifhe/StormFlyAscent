@@ -57,10 +57,14 @@ public class ObstacleSpawnerSimple : MonoBehaviour
     [Header("Spawn & Reachability Bounds")]
     public int minObstaclesPerSegment = 3;
     public int maxObstaclesPerSegment = 5;
-    public Vector2 lateralOffsetRange = new Vector2(-3.5f, 3.5f);
-    public Vector2 verticalOffsetRange = new Vector2(-0.5f, 5.5f);
-    public float maxStepLateral = 3.8f;
-    public float maxStepVertical = 2.6f;
+    public Vector2 lateralOffsetRange = new Vector2(-4.6f, 4.6f);
+    public Vector2 verticalOffsetRange = new Vector2(-1.2f, 6.2f);
+    public float maxStepLateral = 6.2f;
+    public float maxStepVertical = 4.6f;
+    [Tooltip("Minimum distance between consecutive ring centers so a stationary bird cannot pass two rings in a row.")]
+    public float minStepDistance = 4.2f;
+    [Tooltip("Scale multiplier applied to every generated ring (smaller hole = must steer).")]
+    public float ringScaleMultiplier = 0.72f;
 
     [Header("Difficulty Scaling")]
     public bool scaleDifficulty = true;
@@ -72,10 +76,11 @@ public class ObstacleSpawnerSimple : MonoBehaviour
     public bool enableColorRings = true;
     public bool enableSplitChoiceGates = true;
     public float minRingSpacing = 18f;
-    public float splitGateScale = 0.56f;
-    public float splitLateralOffset = 4.2f;
-    public float splitLowY = 0.4f;
-    public float splitHighY = 4.6f;
+    public float splitGateScale = 0.68f;
+    public float splitLateralOffset = 4.4f;
+    public float splitLowY = 0.2f;
+    public float splitHighY = 5.0f;
+    public float splitZStagger = 6.5f;
 
     [Header("Canyon Hazards")]
     public GameObject hazardPrefab;
@@ -85,9 +90,11 @@ public class ObstacleSpawnerSimple : MonoBehaviour
     [Header("Scenic World Dressing")]
     public GameObject[] cloudPrefabs;
     public GameObject[] scenicCrystalPrefabs;
+    public GameObject[] cliffVegetationPrefabs;
     public bool enableScenicProps = true;
     public int cloudsPerSegment = 3;
     public int crystalClustersPerSegment = 4;
+    public int cliffPropsPerSegment = 6;
     public bool enableMilestoneArches = true;
 
     [Header("Hierarchy & Debug")]
@@ -351,11 +358,12 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         if (pattern == FlightPattern.CenterGauntlet || pattern == FlightPattern.Slalom)
             desired += new Vector2(Random.Range(-0.55f, 0.55f), Random.Range(-0.45f, 0.45f));
 
-        Vector2 clampedOffset = ClampReachableOffset(
+        Vector2 clampedOffset = EnforceMinimumStep(
             lastOffset,
             desired,
             lateralOffsetRange,
             verticalOffsetRange,
+            minStepDistance,
             maxStepLateral,
             maxStepVertical
         );
@@ -377,11 +385,16 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         if (obstacleBase != null)
             obstacleBase.ResetObstacle();
 
-        if (enableColorRings && segIndex >= 1 && obstacle != null)
+        if (obstacle != null)
         {
             var ring = obstacle.GetComponent<RingObstacle>();
             if (ring != null)
-                ring.ConfigureRingType(SelectRingType());
+            {
+                RingObstacle.RingType type = (enableColorRings && segIndex >= 1)
+                    ? SelectRingType()
+                    : RingObstacle.RingType.Standard;
+                ring.ConfigureRingType(type, ringScaleMultiplier);
+            }
         }
 
         if (coinPickupPrefab != null && hasLastRingPos && coinsPerArc > 0 &&
@@ -434,8 +447,8 @@ public class ObstacleSpawnerSimple : MonoBehaviour
             out Vector2 riskOffset
         );
 
-        Vector3 safePos = sample.position + sample.right * safeOffset.x + sample.up * safeOffset.y;
-        Vector3 riskPos = sample.position + sample.right * riskOffset.x + sample.up * riskOffset.y;
+        Vector3 safePos = sample.position + sample.right * safeOffset.x + sample.up * safeOffset.y - sample.forward * (splitZStagger * 0.5f);
+        Vector3 riskPos = sample.position + sample.right * riskOffset.x + sample.up * riskOffset.y + sample.forward * (splitZStagger * 0.5f);
 
         if (hasLastRingPos &&
             ((safePos - lastSpawnedRingPosition).sqrMagnitude < minRingSpacing * minRingSpacing ||
@@ -567,13 +580,37 @@ public class ObstacleSpawnerSimple : MonoBehaviour
                 }
             }
         }
+
+        // 4. Procedural cliff-side vegetation & boulders along left/right canyon ledges
+        if (cliffVegetationPrefabs != null && cliffVegetationPrefabs.Length > 0 && cliffPropsPerSegment > 0)
+        {
+            for (int v = 0; v < cliffPropsPerSegment; v++)
+            {
+                GameObject vegPrefab = cliffVegetationPrefabs[Random.Range(0, cliffVegetationPrefabs.Length)];
+                if (vegPrefab == null) continue;
+
+                float percent = Mathf.Clamp(Mathf.Lerp(0.08f, 0.92f, (v + 0.5f) / cliffPropsPerSegment) + Random.Range(-0.05f, 0.05f), 0.05f, 0.95f);
+                SplineSample sample = new SplineSample();
+                segment.Evaluate(percent, ref sample);
+
+                float sideSign = (v + segIndex) % 2 == 0 ? -1f : 1f;
+                float sideDist = Random.Range(16.5f, 24.0f) * sideSign;
+                float height = Random.Range(-4.0f, 14.0f);
+
+                Vector3 pos = sample.position + sample.right * sideDist + sample.up * height;
+                Quaternion rot = Quaternion.Euler(Random.Range(-4f, 4f), Random.Range(0f, 360f), Random.Range(-4f, 4f));
+                GameObject prop = Instantiate(vegPrefab, pos, rot, parent);
+                prop.transform.localScale = vegPrefab.transform.localScale * Random.Range(0.85f, 1.45f);
+            }
+        }
     }
 
     private void SpawnHazardBetween(Vector3 startPos, Vector3 endPos, SplineSample sample, Quaternion orientation, Transform parent)
     {
         Vector3 mid = Vector3.Lerp(startPos, endPos, 0.5f);
-        float sideSign = lastOffset.x >= 0f ? -1f : 1f;
-        float lateralOffset = sideSign * Random.Range(2.4f, 3.2f);
+        // Sit on the straight line between rings so flying without steering runs into the spire.
+        float sideSign = Random.value < 0.5f ? -1f : 1f;
+        float lateralOffset = sideSign * Random.Range(0.6f, 1.6f);
         Vector3 hazardPos = mid + sample.right * lateralOffset + sample.up * Random.Range(-0.4f, 0.5f);
 
         GameObject hazard = Instantiate(hazardPrefab, hazardPos, orientation, parent);
@@ -674,8 +711,67 @@ public class ObstacleSpawnerSimple : MonoBehaviour
 
             case FlightPattern.CenterGauntlet:
             default:
-                return new Vector2(midX, midY);
+            {
+                // Alternate between opposite corners of the flight box so a stationary bird cannot pass.
+                int step = Mathf.RoundToInt(t * 4f);
+                float sx = (step & 1) == 0 ? -1f : 1f;
+                float sy = ((step >> 1) & 1) == 0 ? 1f : -1f;
+                return new Vector2(midX + sx * halfX * 0.85f, midY + sy * halfY * 0.70f);
+            }
         }
+    }
+
+    /// <summary>
+    /// Like ClampReachableOffset, but guarantees consecutive ring centers are at least minStep apart
+    /// (so one idle bird position can never pass two rings in a row) while staying inside bounds and max step.
+    /// </summary>
+    public static Vector2 EnforceMinimumStep(
+        Vector2 previous,
+        Vector2 desired,
+        Vector2 lateralRange,
+        Vector2 verticalRange,
+        float minStep,
+        float maxStepX,
+        float maxStepY)
+    {
+        Vector2 result = ClampReachableOffset(previous, desired, lateralRange, verticalRange, maxStepX, maxStepY);
+        if (minStep <= 0f || (result - previous).magnitude >= minStep)
+            return result;
+
+        Vector2 dir = desired - previous;
+        if (dir.sqrMagnitude < 0.0001f)
+            dir = new Vector2(previous.x >= 0f ? -1f : 1f, 0.35f);
+        dir.Normalize();
+
+        // Try the preferred direction, then mirrored / perpendicular alternatives until one satisfies minStep.
+        // (Computed per index instead of a temporary array: this runs for every spawned ring.)
+        Vector2 best = result;
+        float bestDist = (result - previous).magnitude;
+        for (int i = 0; i < 6; i++)
+        {
+            Vector2 candidate;
+            switch (i)
+            {
+                case 0: candidate = dir; break;
+                case 1: candidate = new Vector2(-dir.x, dir.y); break;
+                case 2: candidate = new Vector2(dir.x, -dir.y); break;
+                case 3: candidate = new Vector2(-dir.x, -dir.y); break;
+                case 4: candidate = new Vector2(-dir.y, dir.x); break;
+                default: candidate = new Vector2(dir.y, -dir.x); break;
+            }
+
+            Vector2 c = ClampReachableOffset(previous, previous + candidate * (minStep * 1.15f),
+                lateralRange, verticalRange, maxStepX, maxStepY);
+            float d = (c - previous).magnitude;
+            if (d >= minStep)
+                return c;
+            if (d > bestDist)
+            {
+                bestDist = d;
+                best = c;
+            }
+        }
+        return best;
     }
 
     /// <summary>

@@ -43,7 +43,7 @@ public class CoinPickup : MonoBehaviour
         transform.Rotate(0f, spinSpeed * Time.deltaTime, 0f, Space.Self);
 
         if (cachedPlayer == null)
-            cachedPlayer = PlayerDetectionUtility.GetOrFindPlayer();
+            cachedPlayer = PlayerDetectionUtility.GetFlightBody();
 
         if (cachedPlayer == null)
             return;
@@ -80,9 +80,8 @@ public class CoinPickup : MonoBehaviour
         if (collected)
             return;
 
-        if (PlayerDetectionUtility.IsPlayer(other, out Transform playerTransform))
+        if (PlayerDetectionUtility.IsPlayer(other, out _))
         {
-            cachedPlayer = playerTransform;
             Collect();
         }
     }

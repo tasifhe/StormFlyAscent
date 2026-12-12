@@ -25,6 +25,7 @@ public class GameOverUI : MonoBehaviour
     [SerializeField] private BirdCatalog birdCatalog;
     [SerializeField] private GameObject nextBirdContainer;
     [SerializeField] private Image nextBirdPortrait;
+    [SerializeField] private UIProgressBar nextBirdProgressBar;
     [SerializeField] private Image nextBirdProgressFill;
     [SerializeField] private TextMeshProUGUI nextBirdStatusText;
 
@@ -226,25 +227,57 @@ public class GameOverUI : MonoBehaviour
             nextBirdPortrait.sprite = nextBird.previewImage;
 
         int currentCoins = CustomizationManager.GetTotalCoins();
-        float progress = nextBird.cost > 0 ? Mathf.Clamp01((float)currentCoins / nextBird.cost) : 1f;
-        int remaining = Mathf.Max(0, nextBird.cost - currentCoins);
+        int bestScore = CustomizationManager.GetBestScore();
+        BirdUnlockStatus status = BirdCatalog.GetUnlockStatus(
+            nextBird,
+            CustomizationManager.IsSkinUnlocked,
+            bestScore,
+            currentCoins,
+            out _);
+
         string birdName = (!string.IsNullOrEmpty(nextBird.shortName) ? nextBird.shortName : nextBird.skinName).ToUpperInvariant();
+        float progress;
 
         if (nextBirdStatusText != null)
         {
-            if (remaining <= 0)
+            if (status == BirdUnlockStatus.Purchasable)
             {
+                progress = 1f;
                 nextBirdStatusText.text = $"READY TO UNLOCK {birdName}!";
                 nextBirdStatusText.color = new Color(0.27f, 1f, 0.54f, 1f);
             }
+            else if (status == BirdUnlockStatus.NeedsScore)
+            {
+                progress = nextBird.requiredBestScore > 0 ? Mathf.Clamp01((float)bestScore / nextBird.requiredBestScore) : 1f;
+                nextBirdStatusText.text = $"REACH SCORE {nextBird.requiredBestScore:N0} FOR {birdName}";
+                nextBirdStatusText.color = new Color(0.45f, 0.92f, 1f, 1f);
+            }
+            else if (status == BirdUnlockStatus.NeedsPrerequisite)
+            {
+                progress = 0f;
+                string prereq = string.IsNullOrEmpty(nextBird.requiresSkinName) ? "PREVIOUS BIRD" : nextBird.requiresSkinName.ToUpperInvariant();
+                nextBirdStatusText.text = $"UNLOCK {prereq} TO REACH {birdName}";
+                nextBirdStatusText.color = new Color(0.76f, 0.84f, 0.96f, 1f);
+            }
             else
             {
+                progress = nextBird.cost > 0 ? Mathf.Clamp01((float)currentCoins / nextBird.cost) : 1f;
+                int remaining = Mathf.Max(0, nextBird.cost - currentCoins);
                 nextBirdStatusText.text = $"{remaining} MORE COINS FOR {birdName}!";
                 nextBirdStatusText.color = new Color(1f, 0.847f, 0.302f, 1f);
             }
         }
+        else
+        {
+            progress = nextBird.cost > 0 ? Mathf.Clamp01((float)currentCoins / nextBird.cost) : 1f;
+        }
 
-        if (nextBirdProgressFill != null)
+        if (nextBirdProgressBar != null)
+        {
+            nextBirdProgressBar.SetValue(0f, false);
+            nextBirdProgressBar.SetValue(progress, true, 0.65f);
+        }
+        else if (nextBirdProgressFill != null)
         {
             nextBirdProgressFill.fillAmount = 0f;
             activeSequence.Join(

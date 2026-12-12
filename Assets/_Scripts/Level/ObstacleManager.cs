@@ -55,6 +55,10 @@ public class ObstacleManager : MonoBehaviour
     [Tooltip("Enable game over system")]
     public bool useGameOverSystem = true;
 
+    [Tooltip("Brief invulnerability window after taking damage or shield break")]
+    [SerializeField] private float damageGraceDuration = 1.1f;
+    public bool enableDamageGracePeriod = true;
+
     [Header("Rewards & Debug")]
     [Tooltip("Coins awarded per successful obstacle pass")]
     [SerializeField] private int coinsPerObstacle = 1;
@@ -69,7 +73,7 @@ public class ObstacleManager : MonoBehaviour
     public bool IsStormSurgeActive { get; private set; }
     public bool HasStormShield { get; private set; }
     public BirdPerkType ActiveBirdPerk { get; private set; } = BirdPerkType.None;
-    public bool IsStormWeatherActive => currentScore >= 700 || IsStormSurgeActive;
+    public bool IsStormWeatherActive => currentScore >= 2000 || IsStormSurgeActive;
     public int ActiveLivesCapacity => maxFailures;
     public int SessionNearMisses { get; private set; }
     public int SessionHazardsSmashed { get; private set; }
@@ -79,6 +83,12 @@ public class ObstacleManager : MonoBehaviour
     private int baseMaxFailures = -1;
     private float surgeTimer = 0f;
     private float activeSurgeDuration = 5.5f;
+    private float invulnerableUntil = -10f;
+
+    public static bool IsInDamageGracePeriod(float currentTime, float invulnerableUntilTime)
+    {
+        return currentTime < invulnerableUntilTime;
+    }
 
     public static float GetPentatonicPitch(int step)
     {
@@ -193,9 +203,10 @@ public class ObstacleManager : MonoBehaviour
         {
             HandleSuccess(obstacle, isPerfect, bonusCoins, chargeScale);
         }
-        else
+        else if (!HandleFailure(obstacle))
         {
-            HandleFailure(obstacle);
+            // Absorbed by the damage grace window: no life lost, so no stumble/damage feedback either.
+            return;
         }
 
         OnObstacleInteraction?.Invoke(obstacle, success);
@@ -247,18 +258,27 @@ public class ObstacleManager : MonoBehaviour
             Debug.Log($"✓ Obstacle passed! +{earnedPoints} pts (x{currentComboMultiplier:F1} combo, perfect={isPerfect}, surge={IsStormSurgeActive})");
     }
 
-    private void HandleFailure(ObstacleBase obstacle)
+    /// <summary>
+    /// Applies a failure. Returns false when the hit was absorbed by the damage grace window,
+    /// in which case no failure feedback (stumble, HUD damage) should be raised.
+    /// </summary>
+    private bool HandleFailure(ObstacleBase obstacle)
     {
+        if (Application.isPlaying && enableDamageGracePeriod && IsInDamageGracePeriod(Time.time, invulnerableUntil))
+            return false;
+
         if (HasStormShield)
         {
             HasStormShield = false;
+            invulnerableUntil = Time.time + damageGraceDuration;
             OnShieldChanged?.Invoke(false);
             if (shieldBreakSound != null && AudioManager.Instance != null)
                 AudioManager.Instance.PlaySFX(shieldBreakSound);
             TriggerSpecialCallout("SHIELD SAVED!", new Color(0.27f, 0.94f, 1f, 1f));
-            return;
+            return true;
         }
 
+        invulnerableUntil = Time.time + damageGraceDuration;
         failedPasses++;
         consecutiveSuccesses = 0;
         currentComboMultiplier = 1f;
@@ -271,6 +291,7 @@ public class ObstacleManager : MonoBehaviour
         {
             TriggerGameOver();
         }
+        return true;
     }
 
     public void AddStormCharge(float amount)
@@ -468,6 +489,7 @@ public class ObstacleManager : MonoBehaviour
         StormCharge = 0f;
         IsStormSurgeActive = false;
         surgeTimer = 0f;
+        invulnerableUntil = -10f;
         SessionNearMisses = 0;
         SessionHazardsSmashed = 0;
         ApplyActiveBirdPerk();

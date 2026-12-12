@@ -29,6 +29,11 @@ public class GameplayHUD : MonoBehaviour
 
     [Header("Storm Surge Meter")]
     [SerializeField] private GameObject stormMeterContainer;
+    [SerializeField] private UIProgressBar stormMeterBar;
+
+    [Header("Player")]
+    [Tooltip("Player's BirdVisualLoader, used for the starting perk callout.")]
+    [SerializeField] private BirdVisualLoader birdVisualLoader;
     [SerializeField] private Image stormMeterFill;
     [SerializeField] private TextMeshProUGUI stormMeterLabel;
 
@@ -121,6 +126,20 @@ public class GameplayHUD : MonoBehaviour
 
         if (comboPanel != null)
             comboPanel.SetActive(false);
+
+        DOVirtual.DelayedCall(0.35f, ShowStartingBirdPerk).SetLink(gameObject);
+    }
+
+    private void ShowStartingBirdPerk()
+    {
+        BirdSkin bird = birdVisualLoader != null ? birdVisualLoader.ActiveBird : null;
+        if (bird == null || string.IsNullOrEmpty(bird.perkSummary))
+            return;
+
+        string label = !string.IsNullOrEmpty(bird.shortName)
+            ? $"{bird.shortName.ToUpperInvariant()} · {bird.perkSummary.ToUpperInvariant()}"
+            : bird.perkSummary.ToUpperInvariant();
+        ShowCallout(label, bird.accentColor);
     }
 
     private void SubscribeToEvents()
@@ -317,7 +336,14 @@ public class GameplayHUD : MonoBehaviour
         if (stormMeterContainer != null && !stormMeterContainer.activeSelf)
             stormMeterContainer.SetActive(true);
 
-        if (stormMeterFill != null)
+        if (stormMeterBar != null)
+        {
+            stormMeterBar.SetValue(Mathf.Clamp01(charge), false);
+            stormMeterBar.SetFillColor(isSurgeActive
+                ? new Color(1f, 0.78f, 0.16f, 1f)
+                : new Color(0.22f, 0.88f, 1f, 1f));
+        }
+        else if (stormMeterFill != null)
         {
             stormMeterFill.fillAmount = Mathf.Clamp01(charge);
             stormMeterFill.color = isSurgeActive
@@ -507,5 +533,7 @@ public class GameplayHUD : MonoBehaviour
 
         if (comboPanel != null)
             comboPanel.SetActive(false);
+
+        DOVirtual.DelayedCall(0.35f, ShowStartingBirdPerk).SetLink(gameObject);
     }
 }

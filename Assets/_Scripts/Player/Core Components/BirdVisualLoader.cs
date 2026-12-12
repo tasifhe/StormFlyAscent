@@ -18,6 +18,8 @@ public class BirdVisualLoader : MonoBehaviour
 
         string equippedName = CustomizationManager.GetEquippedSkinName();
         ActiveBird = birdCatalog.GetBirdByName(equippedName);
+        if (ActiveBird != null && !CustomizationManager.IsSkinUnlocked(ActiveBird))
+            ActiveBird = birdCatalog.GetStarterBird();
         if (ActiveBird == null || visualParent == null)
             return;
 
@@ -40,8 +42,11 @@ public class BirdVisualLoader : MonoBehaviour
                                existingModel.name.StartsWith(ActiveBird.birdPrefab.name);
 
         Transform activeModel = existingModel;
+        BirdTrailController trailController = GetComponent<BirdTrailController>();
         if (!alreadyMatching)
         {
+            trailController?.DetachToFallbackParent();
+
             Transform stormTrail = null;
             Transform cameraTarget = null;
 
@@ -88,6 +93,8 @@ public class BirdVisualLoader : MonoBehaviour
             {
                 charAnim.SetVisualRig(animancer, ActiveBird.flappingClip, ActiveBird.glideClip);
             }
+
+            trailController?.AttachToBirdRig(activeModel);
         }
     }
 }
