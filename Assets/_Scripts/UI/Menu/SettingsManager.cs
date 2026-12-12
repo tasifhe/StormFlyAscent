@@ -22,7 +22,9 @@ public class SettingsManager : MonoBehaviour
     [SerializeField] private AudioMixer audioMixer; // Optional
 
     [Header("Graphics Settings")]
-    [SerializeField] private TMP_Dropdown qualityDropdown;
+    [SerializeField] private TMP_Dropdown qualityDropdown; // Legacy dropdown support
+    [Tooltip("Low / Medium / High segmented control; option i selects quality level i.")]
+    [SerializeField] private OptionSelector qualitySelector;
 
     [Header("Control Settings")]
     [SerializeField] private Slider sensitivitySlider;
@@ -33,11 +35,10 @@ public class SettingsManager : MonoBehaviour
     [Header("Image-Based Toggles")]
     [SerializeField] private ImageToggle gyroControlToggle;
     [SerializeField] private ImageToggle vibrationImageToggle;
+    [SerializeField] private ImageToggle invertYImageToggle;
 
-    [Header("Advanced Settings")]
-    [SerializeField] private GameObject advancedSettingsPanel;
-    [SerializeField] private Button advancedSettingsButton;
-    [SerializeField] private Button advancedSettingsCloseButton;
+    [Header("Footer")]
+    [SerializeField] private TextMeshProUGUI versionText;
 
     [Header("PlayerPrefs Keys")]
     private const string MUSIC_VOLUME_KEY = "MusicVolume";
@@ -80,11 +81,13 @@ public class SettingsManager : MonoBehaviour
         if (vibrationImageToggle != null)
             vibrationImageToggle.onValueChanged.AddListener(OnVibrationToggled);
 
-        // Advanced settings listeners
-        if (advancedSettingsButton != null)
-            advancedSettingsButton.onClick.AddListener(OpenAdvancedSettings);
-        if (advancedSettingsCloseButton != null)
-            advancedSettingsCloseButton.onClick.AddListener(CloseAdvancedSettings);
+        if (invertYImageToggle != null)
+            invertYImageToggle.onValueChanged.AddListener(OnInvertYToggled);
+        if (qualitySelector != null)
+            qualitySelector.onValueChanged.AddListener(OnQualityChanged);
+
+        if (versionText != null)
+            versionText.text = $"v{Application.version}";
     }
 
     private void Start()
@@ -121,6 +124,9 @@ public class SettingsManager : MonoBehaviour
         if (vibrationToggle != null) vibrationToggle.SetIsOnWithoutNotify(vibration);
         if (vibrationImageToggle != null) vibrationImageToggle.SetValueWithoutNotify(vibration);
         if (gyroControlToggle != null) gyroControlToggle.SetValueWithoutNotify(IsGyroControlEnabled());
+        if (invertYImageToggle != null) invertYImageToggle.SetValueWithoutNotify(invertY);
+        if (qualitySelector != null)
+            qualitySelector.SetIndexWithoutNotify(Mathf.Min(QualitySettings.GetQualityLevel(), qualitySelector.Count - 1));
 
         UpdateSensitivityText(sensitivity);
 
@@ -132,7 +138,6 @@ public class SettingsManager : MonoBehaviour
     private void SaveSettings()
     {
         PlayerPrefs.Save();
-        Debug.Log("Settings saved!");
     }
 
     #endregion
@@ -202,9 +207,10 @@ public class SettingsManager : MonoBehaviour
 
     private void OnQualityChanged(int index)
     {
+        index = Mathf.Clamp(index, 0, Mathf.Max(0, QualitySettings.names.Length - 1));
         PlayerPrefs.SetInt(QUALITY_KEY, index);
-        QualitySettings.SetQualityLevel(index);
-        Debug.Log("Quality set to: " + QualitySettings.names[index]);
+        PlayerPrefs.Save();
+        QualitySettings.SetQualityLevel(index, true);
     }
 
 
@@ -226,12 +232,14 @@ public class SettingsManager : MonoBehaviour
     private void OnSensitivityChanged(float value)
     {
         PlayerPrefs.SetFloat(SENSITIVITY_KEY, value);
+        PlayerPrefs.Save();
         UpdateSensitivityText(value);
     }
 
     private void OnInvertYToggled(bool inverted)
     {
         PlayerPrefs.SetInt(INVERT_Y_KEY, inverted ? 1 : 0);
+        PlayerPrefs.Save();
     }
 
     private void OnVibrationToggled(bool enabled)
@@ -243,7 +251,7 @@ public class SettingsManager : MonoBehaviour
     private void UpdateSensitivityText(float value)
     {
         if (sensitivityText != null)
-            sensitivityText.text = value.ToString("F2");
+            sensitivityText.text = $"{value:0.0}x";
     }
 
     /// <summary>
@@ -367,61 +375,6 @@ public class SettingsManager : MonoBehaviour
         PlayerPrefs.DeleteKey(GYRO_CONTROL_KEY);
         PlayerPrefs.Save();
         LoadSettings();
-        Debug.Log("Settings reset to defaults!");
-    }
-
-    #endregion
-
-    #region Advanced Settings
-
-    /// <summary>
-    /// Open the advanced settings panel
-    /// </summary>
-    public void OpenAdvancedSettings()
-    {
-        if (advancedSettingsPanel != null)
-        {
-            advancedSettingsPanel.SetActive(true);
-
-            // Animate panel entrance with DOTween
-            RectTransform panelRect = advancedSettingsPanel.GetComponent<RectTransform>();
-            CanvasGroup canvasGroup = advancedSettingsPanel.GetComponent<CanvasGroup>();
-
-            if (canvasGroup == null)
-                canvasGroup = advancedSettingsPanel.AddComponent<CanvasGroup>();
-
-            // Start from invisible and slightly scaled down
-            panelRect.localScale = Vector3.one * 0.9f;
-            canvasGroup.alpha = 0f;
-
-            // Animate to visible
-            panelRect.DOScale(1f, 0.25f).SetEase(DG.Tweening.Ease.OutBack).SetUpdate(true);
-            canvasGroup.DOFade(1f, 0.2f).SetUpdate(true);
-
-            Debug.Log("Advanced Settings opened");
-        }
-    }
-
-    /// <summary>
-    /// Close the advanced settings panel
-    /// </summary>
-    public void CloseAdvancedSettings()
-    {
-        if (advancedSettingsPanel != null)
-        {
-            RectTransform panelRect = advancedSettingsPanel.GetComponent<RectTransform>();
-            CanvasGroup canvasGroup = advancedSettingsPanel.GetComponent<CanvasGroup>();
-
-            if (canvasGroup == null)
-                canvasGroup = advancedSettingsPanel.AddComponent<CanvasGroup>();
-
-            // Animate out
-            panelRect.DOScale(0.9f, 0.2f).SetEase(DG.Tweening.Ease.InBack).SetUpdate(true);
-            canvasGroup.DOFade(0f, 0.15f).SetUpdate(true)
-                .OnComplete(() => advancedSettingsPanel.SetActive(false));
-
-            Debug.Log("Advanced Settings closed");
-        }
     }
 
     #endregion
@@ -461,7 +414,6 @@ public class SettingsManager : MonoBehaviour
 #endif
 #endif
 
-        Debug.Log("Gyro Control: " + enabled);
     }
 
     /// <summary>

@@ -141,7 +141,7 @@
 - **Editor note:** the Game view now has a "Portrait 1080x1920" preset; use it for UI checks.
 - **Tests:** 39/39.
 
-## 5d. Hit Detection, Dependency Cleanup & UI Polish (2026-12-12, uncommitted)
+## 5d. Hit Detection, Dependency Cleanup & UI Polish (2026-12-12, pushed as `ae7c2a4b`)
 
 ### Hit detection
 
@@ -179,10 +179,38 @@
 
 45/45.
 
+## 5e. Title Screen, Menu Transition & One-Panel Settings (2026-12-12)
+
+### Title screen
+- **Tap anywhere:** `SplashScreenManager` polls the Input System directly (touch, mouse, pen, any key, gamepad South/Start), so a tap on any part of the screen opens the menu. It ignores input for the first 0.35 s.
+- **Prompt:** "TAP ANYWHERE TO START" pulses until the player taps.
+- **Transition:** the prompt pops and fades, the logo glides up into its menu position, and the backdrop zooms in. The main menu starts revealing partway through the glide, so the two screens overlap instead of cutting.
+
+### Main menu entrance
+- `MainMenuManager.ShowMainMenuFromTitle()` drops the top bar in and raises the bottom buttons with staggered delays.
+- Buttons stay locked until the entrance finishes (0.65 s), so a second tap cannot open a panel mid-animation.
+- **Popups:** Settings and Birds now scale only the popup card (`settingsPopup` / `customizationPopup`) and fade the dim layer. The dim always covers the whole screen; before, it scaled with the card and showed its edges.
+
+### Settings: one panel
+- **Everything is in one popup:** the separate "Advanced Settings" popup and its button are gone.
+- **Layout:** three sections.
+  - AUDIO: Sound FX, Music.
+  - CONTROLS: Gyro Control, Sensitivity (0.5–2.0x with a live readout), Invert Y.
+  - GAME: Vibration, Graphics (Low / Med / High).
+- **Rows:** every row uses the same layout: icon, left-aligned label, control on the right.
+- **Taller popup:** it now uses the band that was empty above it.
+- **Version:** shown in the footer.
+- **Wiring:** Sensitivity, Invert Y and Graphics were never connected before. All three now save and apply.
+- **Graphics control:** `OptionSelector` (new, `UI/Common`) is a reusable segmented control. A saved graphics choice wins over `GameInitializer`'s device-tier default.
+- **Switches:** the whole switch is tappable, not just the handle.
+
+### Tests
+45/45. Compiles with 0 warnings.
+
 ## 6. Suggested Next Steps
 1. **Stage & Commit in Logical Chunks** when the user asks (e.g., (a) unused asset cleanup, (b) cliff variants + props + audio, (c) 11-bird catalog + vertex-color birds + Eagle texture rework, (d) Pigeon-first unlock hierarchy + Layer Lab UI overhaul + trail/anti-AFK fixes + tests). Remember: never add AI/Co-Authored-By trailers.
 2. **Polish Remaining UI Screens with Layer Lab `GUI Pro-CasualGame`:**
-   - Main Menu `SettingsPanel` sliders/toggles and `Level 1` `Pause Menu` sliders (`Group_Left`) & HUD pills (`ScorePill`, `CoinsPill`, `LivesRow`) for 100% visual consistency.
+   - `Level 1` `Pause Menu` sliders (`Group_Left`) & HUD pills (`ScorePill`, `CoinsPill`, `LivesRow`) for 100% visual consistency.
    - Verify `Pause Menu` visually in Play Mode (it shares `Popup01_Single_Navy` already, worth a screenshot check).
 3. **Gameplay & Mobile Device Testing:**
    - Test an actual Android IL2CPP ARM64 build on device (frame pacing, touch joystick feel, gyro toggle, safe area on notched screens, and unlock progression flow from a fresh install with 0 coins & 0 score).

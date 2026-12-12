@@ -17,6 +17,10 @@ public class MainMenuManager : MonoBehaviour
     [SerializeField] private GameObject mainMenuPanel;
     [SerializeField] private GameObject settingsPanel;
     [SerializeField] private GameObject customizationPanel;
+    [Tooltip("The card inside the settings panel. Only the card scales; the dim layer just fades.")]
+    [SerializeField] private RectTransform settingsPopup;
+    [Tooltip("The card inside the birds panel. Only the card scales; the dim layer just fades.")]
+    [SerializeField] private RectTransform customizationPopup;
 
     [Header("Menu Buttons")]
     [SerializeField] private Button startButton;
@@ -190,21 +194,52 @@ public class MainMenuManager : MonoBehaviour
             coinsText.text = $"{PlayerPrefs.GetInt("PlayerCoins", 0):N0}";
     }
 
-    private void AnimateMainMenuEntrance()
+    /// <summary>
+    /// Entrance used when leaving the title screen: the top bar drops in, the button stack rises
+    /// from below in a short cascade, and input stays locked until everything has landed.
+    /// </summary>
+    public void ShowMainMenuFromTitle()
+    {
+        CacheRestPositions();
+        RefreshPlayerHUD();
+
+        ShowPanel(mainMenuPanel, animateScaleAndSlide: false);
+        HidePanel(settingsPanel);
+        HidePanel(customizationPanel);
+        SetSharedLogoVisible(true, 0.2f);
+
+        SetButtonsInteractable(false);
+        AnimateMainMenuEntrance(fromTitle: true);
+        DOVirtual.DelayedCall(TitleEntranceDuration, () => SetButtonsInteractable(true), ignoreTimeScale: true)
+            .SetLink(gameObject);
+    }
+
+    private const float TitleEntranceDuration = 0.65f;
+
+    private void AnimateMainMenuEntrance(bool fromTitle = false)
     {
         startPulseTween?.Kill();
+        float stagger = fromTitle ? 0.08f : 0f;
 
         if (topBar != null)
         {
             DOTween.Kill(topBar);
-            topBar.anchoredPosition = topBarRestPos + new Vector2(0f, 80f);
-            topBar.DOAnchorPos(topBarRestPos, 0.4f).SetEase(Ease.OutCubic).SetUpdate(true).SetLink(gameObject);
+            topBar.anchoredPosition = topBarRestPos + new Vector2(0f, 120f);
+            topBar.DOAnchorPos(topBarRestPos, 0.45f).SetDelay(stagger).SetEase(Ease.OutCubic).SetUpdate(true).SetLink(gameObject);
         }
 
         if (bottomControls != null)
         {
             DOTween.Kill(bottomControls);
-            bottomControls.anchoredPosition = bottomControlsRestPos;
+            if (fromTitle)
+            {
+                bottomControls.anchoredPosition = bottomControlsRestPos + new Vector2(0f, -260f);
+                bottomControls.DOAnchorPos(bottomControlsRestPos, 0.5f).SetEase(Ease.OutCubic).SetUpdate(true).SetLink(gameObject);
+            }
+            else
+            {
+                bottomControls.anchoredPosition = bottomControlsRestPos;
+            }
         }
 
         if (startButton != null)
@@ -233,7 +268,7 @@ public class MainMenuManager : MonoBehaviour
             DOTween.Kill(secondaryButtonsRow);
             secondaryButtonsRow.localScale = Vector3.one * 0.88f;
             secondaryButtonsRow.DOScale(Vector3.one, 0.36f)
-                .SetDelay(0.07f)
+                .SetDelay(0.07f + stagger)
                 .SetEase(Ease.OutBack)
                 .SetUpdate(true)
                 .SetLink(gameObject);
@@ -244,7 +279,7 @@ public class MainMenuManager : MonoBehaviour
             DOTween.Kill(exitButton.transform);
             exitButton.transform.localScale = Vector3.one * 0.88f;
             exitButton.transform.DOScale(Vector3.one, 0.32f)
-                .SetDelay(0.13f)
+                .SetDelay(0.13f + stagger * 2f)
                 .SetEase(Ease.OutBack)
                 .SetUpdate(true)
                 .SetLink(gameObject);
@@ -397,24 +432,30 @@ public class MainMenuManager : MonoBehaviour
         DOTween.Kill(canvasGroup);
         if (rectTransform != null) DOTween.Kill(rectTransform);
 
+        if (rectTransform != null) rectTransform.localScale = Vector3.one;
+
         canvasGroup.blocksRaycasts = true;
         canvasGroup.interactable = true;
         canvasGroup.alpha = 0f;
         canvasGroup.DOFade(1f, panelFadeDuration).SetEase(Ease.OutQuad).SetUpdate(true).SetLink(gameObject);
 
-        if (animateScaleAndSlide && rectTransform != null)
+        // Only the card moves; the full-screen dim layer fades with the panel so it always covers
+        // the whole screen (scaling it left undimmed bands at the edges mid-animation).
+        RectTransform card = PopupCardOf(panel);
+        if (animateScaleAndSlide && card != null)
         {
-            if (!modalRestPositions.TryGetValue(rectTransform, out Vector2 restPos))
+            DOTween.Kill(card);
+            if (!modalRestPositions.TryGetValue(card, out Vector2 restPos))
             {
-                restPos = rectTransform.anchoredPosition;
-                modalRestPositions[rectTransform] = restPos;
+                restPos = card.anchoredPosition;
+                modalRestPositions[card] = restPos;
             }
 
-            rectTransform.anchoredPosition = restPos + new Vector2(0f, -40f);
-            rectTransform.localScale = panelStartScale;
+            card.anchoredPosition = restPos + new Vector2(0f, -40f);
+            card.localScale = panelStartScale;
 
-            rectTransform.DOAnchorPos(restPos, panelScaleDuration).SetEase(Ease.OutCubic).SetUpdate(true).SetLink(gameObject);
-            rectTransform.DOScale(Vector3.one, panelScaleDuration).SetEase(panelEaseIn).SetUpdate(true).SetLink(gameObject);
+            card.DOAnchorPos(restPos, panelScaleDuration).SetEase(Ease.OutCubic).SetUpdate(true).SetLink(gameObject);
+            card.DOScale(Vector3.one, panelScaleDuration).SetEase(panelEaseIn).SetUpdate(true).SetLink(gameObject);
         }
     }
 
@@ -449,13 +490,22 @@ public class MainMenuManager : MonoBehaviour
                     panel.SetActive(false);
             });
 
-        if (rectTransform != null && panel != mainMenuPanel)
+        RectTransform card = PopupCardOf(panel);
+        if (card != null)
         {
-            rectTransform.DOScale(panelStartScale, panelScaleDuration * 0.65f)
+            DOTween.Kill(card);
+            card.DOScale(panelStartScale, panelScaleDuration * 0.65f)
                 .SetEase(panelEaseOut)
                 .SetUpdate(true)
                 .SetLink(gameObject);
         }
+    }
+
+    private RectTransform PopupCardOf(GameObject panel)
+    {
+        if (panel == settingsPanel) return settingsPopup;
+        if (panel == customizationPanel) return customizationPopup;
+        return null;
     }
 
     private void SetSharedLogoVisible(bool visible, float duration)
