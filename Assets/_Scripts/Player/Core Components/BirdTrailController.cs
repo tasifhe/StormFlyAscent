@@ -6,6 +6,9 @@ using UnityEngine;
 /// </summary>
 public class BirdTrailController : MonoBehaviour
 {
+    [Tooltip("This scene's ObstacleManager (score, lives, Storm Surge). Wired in the scene.")]
+    [SerializeField] private ObstacleManager obstacleManager;
+
     [Header("Trails & Wingtip Particles")]
     [SerializeField] private TrailRenderer[] wingTrails;
     [SerializeField] private TrailRenderer tailTrail;
@@ -13,9 +16,9 @@ public class BirdTrailController : MonoBehaviour
     [SerializeField] private ParticleSystem[] wingParticles;
 
     [Header("Dynamic Sizing & Tint")]
-    [SerializeField] private float baseWingWidth = 0.30f;
+    [SerializeField] private float baseWingWidth = 0.18f;
     [SerializeField] private float baseTailWidth = 0.12f;
-    [SerializeField] private Color normalWingColor = new Color(0.82f, 0.96f, 1f, 0.85f);
+    [SerializeField] private Color normalWingColor = new Color(0.86f, 0.96f, 1f, 0.5f);
     [SerializeField] private Color normalTailColor = new Color(0.75f, 0.92f, 1f, 0.28f);
     [SerializeField] private Color surgeWingColor = new Color(1f, 0.84f, 0.25f, 0.96f);
 
@@ -62,9 +65,9 @@ public class BirdTrailController : MonoBehaviour
     private void OnDisable()
     {
         Dreamteck.Forever.OriginReset.onOriginOffset -= HandleOriginOffset;
-        if (subscribedToSurge && ObstacleManager.Instance != null)
+        if (subscribedToSurge && obstacleManager != null)
         {
-            ObstacleManager.Instance.OnStormSurgeChanged -= HandleStormSurgeChanged;
+            obstacleManager.OnStormSurgeChanged -= HandleStormSurgeChanged;
             subscribedToSurge = false;
         }
     }
@@ -244,12 +247,12 @@ public class BirdTrailController : MonoBehaviour
 
     private void TrySubscribe()
     {
-        if (subscribedToSurge || ObstacleManager.Instance == null)
+        if (subscribedToSurge || obstacleManager == null)
             return;
 
-        ObstacleManager.Instance.OnStormSurgeChanged += HandleStormSurgeChanged;
+        obstacleManager.OnStormSurgeChanged += HandleStormSurgeChanged;
         subscribedToSurge = true;
-        HandleStormSurgeChanged(ObstacleManager.Instance.IsStormSurgeActive);
+        HandleStormSurgeChanged(obstacleManager.IsStormSurgeActive);
     }
 
     public void ClearTrails()

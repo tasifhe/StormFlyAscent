@@ -104,10 +104,7 @@ public class ButtonEffects : MonoBehaviour, IPointerEnterHandler, IPointerExitHa
             UIAudioManager.Instance.PlayButtonClick();
         }
 
-        if (HapticFeedback.Instance != null)
-        {
-            HapticFeedback.Instance.VibrateLight();
-        }
+        Haptics.Light();
     }
     
     public void OnPointerUp(PointerEventData eventData)

@@ -11,6 +11,9 @@ using DG.Tweening;
 /// </summary>
 public class PauseMenuManager : MonoBehaviour
 {
+    [Tooltip("This scene's ObstacleManager (score, lives, Storm Surge). Wired in the scene.")]
+    [SerializeField] private ObstacleManager obstacleManager;
+
     [Header("Menu Panels")]
     [SerializeField] private GameObject pauseMenuPanel;
 
@@ -37,21 +40,13 @@ public class PauseMenuManager : MonoBehaviour
     [SerializeField] private GameObject blurBackground;
 
     private bool isPaused = false;
-    private MenuSceneManager sceneManager;
-    private SettingsManager settingsManager;
-    private GameStartManager gameStartManager;
+    [SerializeField] private GameStartManager gameStartManager;
+
+    // App-lifetime scene loader (created in the Main Menu, survives scene loads).
+    private static MenuSceneManager SceneFlow => MenuSceneManager.Instance;
 
     private void Awake()
     {
-        // Get references
-        sceneManager = MenuSceneManager.Instance;
-        if (sceneManager == null)
-        {
-            sceneManager = FindFirstObjectByType<MenuSceneManager>();
-        }
-        settingsManager = FindFirstObjectByType<SettingsManager>();
-        gameStartManager = FindFirstObjectByType<GameStartManager>();
-
         // Setup button listeners
         if (openPauseButton != null)
             openPauseButton.onClick.AddListener(PauseGame);
@@ -123,7 +118,7 @@ public class PauseMenuManager : MonoBehaviour
     public void PauseGame()
     {
         if (isPaused) return;
-        if (ObstacleManager.Instance != null && ObstacleManager.Instance.IsGameOver) return;
+        if (obstacleManager != null && obstacleManager.IsGameOver) return;
         if (gameStartManager != null && !gameStartManager.HasStarted) return;
 
         isPaused = true;
@@ -131,8 +126,7 @@ public class PauseMenuManager : MonoBehaviour
 
         if (UIAudioManager.Instance != null)
             UIAudioManager.Instance.PlayPanelOpen();
-        if (HapticFeedback.Instance != null)
-            HapticFeedback.Instance.VibrateLight();
+        Haptics.Light();
 
         // Show pause menu with animation
         if (pauseMenuPanel != null)
@@ -188,8 +182,7 @@ public class PauseMenuManager : MonoBehaviour
 
         if (UIAudioManager.Instance != null)
             UIAudioManager.Instance.PlayPanelClose();
-        if (HapticFeedback.Instance != null)
-            HapticFeedback.Instance.VibrateLight();
+        Haptics.Light();
 
         // Animate panel exit
         if (pauseMenuPanel != null)
@@ -233,13 +226,13 @@ public class PauseMenuManager : MonoBehaviour
         Time.timeScale = 1f;
         isPaused = false;
 
-        if (ObstacleManager.Instance != null)
+        if (obstacleManager != null)
         {
-            ObstacleManager.Instance.RestartGame();
+            obstacleManager.RestartGame();
         }
-        else if (sceneManager != null)
+        else if (SceneFlow != null)
         {
-            sceneManager.ReloadCurrentScene();
+            SceneFlow.ReloadCurrentScene();
         }
         else
         {
@@ -259,92 +252,46 @@ public class PauseMenuManager : MonoBehaviour
         isPaused = false;
 
         // Load main menu scene
-        if (sceneManager != null)
-        {
-            sceneManager.LoadMainMenuScene();
-        }
+        if (SceneFlow != null)
+            SceneFlow.LoadMainMenuScene();
         else
-        {
-            Debug.LogError("MenuSceneManager not found!");
-            SceneManager.LoadScene(0); // Fallback
-        }
+            SceneManager.LoadScene(SceneNames.MAIN_MENU);
     }
 
     #region Settings
 
+    // Same saved settings (and defaults) as the main menu's SettingsManager.
     private void LoadSettings()
     {
-        if (settingsManager != null)
-        {
-            // Load from SettingsManager if available
-            if (musicSlider != null)
-                musicSlider.SetValueWithoutNotify(settingsManager.GetMusicVolume());
-            if (soundFxSlider != null)
-                soundFxSlider.SetValueWithoutNotify(settingsManager.GetSFXVolume());
-            if (vibrationToggle != null && vibrationToggle.IsOn != SettingsManager.IsVibrationEnabled())
-                vibrationToggle.SetValue(SettingsManager.IsVibrationEnabled());
-            if (gyroControlToggle != null && gyroControlToggle.IsOn != SettingsManager.IsGyroControlEnabled())
-                gyroControlToggle.SetValue(SettingsManager.IsGyroControlEnabled());
-        }
-        else
-        {
-            // Load from PlayerPrefs directly
-            float musicVol = PlayerPrefs.GetFloat("MusicVolume", 0.7f);
-            float sfxVol = PlayerPrefs.GetFloat("SFXVolume", 0.8f);
-            bool vibOn = PlayerPrefs.GetInt("Vibration", 1) == 1;
-            bool gyroOn = PlayerPrefs.GetInt("GyroControl", 0) == 1;
+        if (musicSlider != null)
+            musicSlider.SetValueWithoutNotify(SettingsManager.GetMusicVolume());
+        if (soundFxSlider != null)
+            soundFxSlider.SetValueWithoutNotify(SettingsManager.GetSFXVolume());
 
-            if (musicSlider != null)
-                musicSlider.SetValueWithoutNotify(musicVol);
-            if (soundFxSlider != null)
-                soundFxSlider.SetValueWithoutNotify(sfxVol);
-            if (vibrationToggle != null && vibrationToggle.IsOn != vibOn)
-                vibrationToggle.SetValue(vibOn);
-            if (gyroControlToggle != null && gyroControlToggle.IsOn != gyroOn)
-                gyroControlToggle.SetValue(gyroOn);
-        }
+        if (vibrationToggle != null)
+            vibrationToggle.SetValueWithoutNotify(SettingsManager.IsVibrationEnabled());
+        if (gyroControlToggle != null)
+            gyroControlToggle.SetValueWithoutNotify(SettingsManager.IsGyroControlEnabled());
     }
 
     private void OnMusicVolumeChanged(float value)
     {
-        if (settingsManager != null)
-        {
-            settingsManager.SetMusicVolume(value);
-        }
-        else
-        {
-            PlayerPrefs.SetFloat("MusicVolume", value);
-            PlayerPrefs.Save();
-            if (AudioManager.Instance != null)
-                AudioManager.Instance.SetMusicVolume(value);
-        }
+        SettingsManager.SaveMusicVolume(value);
+        if (AudioManager.Instance != null)
+            AudioManager.Instance.SetMusicVolume(value);
     }
 
     private void OnSFXVolumeChanged(float value)
     {
-        if (settingsManager != null)
-        {
-            settingsManager.SetSFXVolume(value);
-        }
-        else
-        {
-            PlayerPrefs.SetFloat("SFXVolume", value);
-            PlayerPrefs.Save();
-            if (AudioManager.Instance != null)
-                AudioManager.Instance.SetSFXVolume(value);
-        }
+        SettingsManager.SaveSFXVolume(value);
+        if (AudioManager.Instance != null)
+            AudioManager.Instance.SetSFXVolume(value);
     }
 
     private void OnVibrationToggled(bool enabled)
     {
-        if (settingsManager != null)
-        {
-            settingsManager.SetVibration(enabled);
-        }
-        else
-        {
-            PlayerPrefs.SetInt("Vibration", enabled ? 1 : 0);
-        }
+        SettingsManager.SaveVibration(enabled);
+        Haptics.SetEnabled(enabled);
     }
 
     private void OnGyroControlToggled(bool enabled)

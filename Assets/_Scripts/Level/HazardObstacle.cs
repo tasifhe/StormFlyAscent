@@ -2,7 +2,7 @@ using UnityEngine;
 
 /// <summary>
 /// Active canyon hazard (e.g. Crystal Spire) to dodge around between ring chains.
-/// Uses swept high-speed collision checking to prevent tunneling, awards Near Miss on close passes,
+/// Hit test: swept FlightHitbox ellipsoid vs the spire's cylinder. Awards Near Miss on close passes
 /// and smashes cleanly during Storm Surge.
 /// </summary>
 public class HazardObstacle : ObstacleBase
@@ -25,11 +25,15 @@ public class HazardObstacle : ObstacleBase
     public GameObject SmashVfxPrefab => smashVfxPrefab;
 
     private bool nearMissAwarded = false;
-    private Transform cachedPlayer;
     private Vector3 startLocalPosition;
     private bool startPosCached = false;
-    private Vector3 prevPlayerWorldPos;
+    private Vector3 prevPlayerCenter;
     private bool hasPrevPlayerPos = false;
+
+    private const float MaxFrameTravel = 35f;
+
+    public float HitRadius => hitRadiusXZ;
+    public float HitHalfHeight => hitHalfHeight;
 
     protected override void Awake()
     {
@@ -60,75 +64,81 @@ public class HazardObstacle : ObstacleBase
         Vector3 pos = transform.localPosition;
         pos.y = startLocalPosition.y + Mathf.Sin(Time.time * bobSpeed) * bobAmplitude;
         transform.localPosition = pos;
+    }
 
-        if (hasBeenTriggered)
+    // LateUpdate: the bird, the spire's bob and spin have all moved for this frame.
+    private void LateUpdate()
+    {
+        if (hasBeenTriggered || Time.deltaTime <= 0f)
             return;
 
-        if (cachedPlayer == null)
-            cachedPlayer = PlayerDetectionUtility.GetFlightBody();
-
-        if (cachedPlayer == null)
+        FlightHitbox hitbox = PlayerHitbox;
+        if (hitbox == null)
             return;
 
-        Vector3 currPlayerPos = cachedPlayer.position;
-        if (!hasPrevPlayerPos)
+        Vector3 currCenter = hitbox.WorldCenter;
+        if (!hasPrevPlayerPos || (currCenter - prevPlayerCenter).sqrMagnitude > MaxFrameTravel * MaxFrameTravel)
         {
-            prevPlayerWorldPos = currPlayerPos;
+            prevPlayerCenter = currCenter;
             hasPrevPlayerPos = true;
+            return;
         }
-        else if ((currPlayerPos - prevPlayerWorldPos).sqrMagnitude <= 35f * 35f)
+
+        if (TestHit(hitbox, prevPlayerCenter, currCenter))
         {
-            // Swept segment-vs-cylinder check so fast movement never tunnels past a spire
-            Vector3 seg = currPlayerPos - prevPlayerWorldPos;
-            float segLenSq = seg.sqrMagnitude;
-            float t = segLenSq > 0.00001f
-                ? Mathf.Clamp01(Vector3.Dot(transform.position - prevPlayerWorldPos, seg) / segLenSq)
-                : 0f;
-            Vector3 closest = prevPlayerWorldPos + seg * t;
-            float dxz = (closest.x - transform.position.x) * (closest.x - transform.position.x)
-                      + (closest.z - transform.position.z) * (closest.z - transform.position.z);
-
-            if (Mathf.Abs(closest.y - transform.position.y) <= hitHalfHeight && dxz <= hitRadiusXZ * hitRadiusXZ)
-            {
-                hasBeenTriggered = true;
-                prevPlayerWorldPos = currPlayerPos;
-                HandlePlayerInteraction(cachedPlayer.gameObject);
-                return;
-            }
+            hasBeenTriggered = true;
+            prevPlayerCenter = currCenter;
+            HandlePlayerInteraction(hitbox.gameObject);
+            return;
         }
-        prevPlayerWorldPos = currPlayerPos;
+        prevPlayerCenter = currCenter;
 
-        if (nearMissAwarded)
+        if (!nearMissAwarded)
+            CheckNearMiss(hitbox, currCenter);
+    }
+
+    /// <summary>
+    /// Swept test of the bird's ellipsoid against the spire's cylinder (along the spire's own up axis),
+    /// so wingtips count and fast flight cannot tunnel through.
+    /// </summary>
+    public bool TestHit(FlightHitbox hitbox, Vector3 prevCenter, Vector3 currCenter)
+    {
+        hitbox.GetWorldAxes(out Vector3 wing, out Vector3 height, out Vector3 length);
+        return FlightHitGeometry.SweptEllipsoidHitsCylinder(
+            prevCenter, currCenter, wing, height, length,
+            transform.position, transform.up, hitRadiusXZ, hitHalfHeight);
+    }
+
+    private void CheckNearMiss(FlightHitbox hitbox, Vector3 playerCenter)
+    {
+        // "Passed" is measured along the bird's direction of travel, never along the spinning spire's axes.
+        Vector3 travel = hitbox.transform.forward;
+        Vector3 offset = playerCenter - transform.position;
+        float along = Vector3.Dot(offset, travel);
+        if (along <= 0.35f)
             return;
 
-        // Player just flew past the hazard forward plane without triggering a collision
-        Vector3 offset = currPlayerPos - transform.position;
-        if (Vector3.Dot(offset, transform.forward) > 0.35f)
-        {
-            float xyDistSq = offset.x * offset.x + offset.y * offset.y;
+        Vector3 lateral = offset - travel * along;
 
-            float activeRadius = (ObstacleManager.Instance != null && ObstacleManager.Instance.ActiveBirdPerk == BirdPerkType.CoinMagnet)
-                ? crowNearMissRadius
-                : baseNearMissRadius;
+        float activeRadius = Context != null && Context.ActivePerk == BirdPerkType.CoinMagnet
+            ? crowNearMissRadius
+            : baseNearMissRadius;
 
-            if (xyDistSq <= activeRadius * activeRadius)
-            {
-                nearMissAwarded = true;
+        if (lateral.sqrMagnitude > activeRadius * activeRadius)
+            return;
 
-                if (nearMissSound != null && AudioManager.Instance != null)
-                    AudioManager.Instance.PlaySFXPitched(nearMissSound, 1.18f, 0.75f);
+        nearMissAwarded = true;
 
-                if (HapticFeedback.Instance != null)
-                    HapticFeedback.Instance.VibrateLight();
+        if (nearMissSound != null && AudioManager.Instance != null)
+            AudioManager.Instance.PlaySFXPitched(nearMissSound, 1.18f, 0.75f);
 
-                ObstacleManager.Instance?.RegisterNearMiss(nearMissPoints);
-            }
-        }
+        Haptics.Light();
+        Manager?.RegisterNearMiss(nearMissPoints);
     }
 
     protected override void HandlePlayerInteraction(GameObject player)
     {
-        if (ObstacleManager.Instance != null && ObstacleManager.Instance.IsStormSurgeActive)
+        if (Context != null && Context.IsSurgeActive)
         {
             if (smashVfxPrefab != null)
             {
@@ -148,10 +158,8 @@ public class HazardObstacle : ObstacleBase
             if (nearMissSound != null && AudioManager.Instance != null)
                 AudioManager.Instance.PlaySFXPitched(nearMissSound, 0.92f, 0.85f);
 
-            if (HapticFeedback.Instance != null)
-                HapticFeedback.Instance.VibrateMedium();
-
-            ObstacleManager.Instance.RegisterHazardSmash(smashPoints);
+            Haptics.Medium();
+            Manager.RegisterHazardSmash(smashPoints);
             gameObject.SetActive(false);
             return;
         }

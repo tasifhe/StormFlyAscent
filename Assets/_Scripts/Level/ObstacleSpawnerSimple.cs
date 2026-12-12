@@ -103,6 +103,14 @@ public class ObstacleSpawnerSimple : MonoBehaviour
     public int cliffPropsPerSegment = 6;
     public bool enableMilestoneArches = true;
 
+    [Header("Scene References")]
+    [Tooltip("Scores, lives and Storm Surge for everything this spawner creates.")]
+    [SerializeField] private ObstacleManager obstacleManager;
+    [Tooltip("The player's collision shape (on Player GFX).")]
+    [SerializeField] private FlightHitbox playerHitbox;
+    [SerializeField] private CoreMovementController playerMovement;
+    [SerializeField] private ImpactFeedbackManager impactFeedback;
+
     [Header("Hierarchy & Debug")]
     public Transform obstaclesParent;
     [SerializeField] private bool enableDebugLogs = false;
@@ -121,7 +129,29 @@ public class ObstacleSpawnerSimple : MonoBehaviour
     private bool hasCurrentPlan;
     private ObstacleManager subscribedManager;
 
+    private GameplayContext gameplay;
+
     public FlightPacingDirector Pacing => pacing;
+
+    /// <summary>The dependencies handed to every spawned ring, hazard and coin.</summary>
+    public GameplayContext Gameplay => gameplay ??= new GameplayContext(obstacleManager, playerHitbox, playerMovement, impactFeedback);
+
+    /// <summary>Sets the scene references (tests and scene setup tools).</summary>
+    public void Configure(ObstacleManager manager, FlightHitbox hitbox, CoreMovementController movement, ImpactFeedbackManager impact)
+    {
+        obstacleManager = manager;
+        playerHitbox = hitbox;
+        playerMovement = movement;
+        impactFeedback = impact;
+        gameplay = null;
+    }
+
+    private GameObject Spawn(GameObject prefab, Vector3 position, Quaternion rotation, Transform parent)
+    {
+        GameObject instance = Instantiate(prefab, position, rotation, parent);
+        Gameplay.InjectInto(instance);
+        return instance;
+    }
 
     private void OnEnable()
     {
@@ -149,9 +179,9 @@ public class ObstacleSpawnerSimple : MonoBehaviour
 
     private void TrySubscribeToResults()
     {
-        if (subscribedManager != null || ObstacleManager.Instance == null)
+        if (subscribedManager != null || obstacleManager == null)
             return;
-        subscribedManager = ObstacleManager.Instance;
+        subscribedManager = obstacleManager;
         subscribedManager.OnObstacleInteraction += HandleObstacleResult;
     }
 
@@ -258,6 +288,9 @@ public class ObstacleSpawnerSimple : MonoBehaviour
             return;
 
         processedSegments.Add(segment);
+
+        // Hand-authored rings on the segment get the same dependencies as spawned ones.
+        Gameplay.InjectInto(segment.gameObject);
 
         // Dress even the first segment with high clouds & glowing ledge crystals
         if (enableScenicProps)
@@ -430,7 +463,7 @@ public class ObstacleSpawnerSimple : MonoBehaviour
 
         Transform parent = segment != null ? segment.transform : obstaclesParent;
         Quaternion rotation = Quaternion.LookRotation(sample.forward, sample.up);
-        GameObject obstacle = Instantiate(config.prefab, spawnPosition, rotation, parent);
+        GameObject obstacle = Spawn(config.prefab, spawnPosition, rotation, parent);
         spawnedObstacles.Add(obstacle);
 
         ConfigureMovement(obstacle, config, movingChance, speedMin, speedMax);
@@ -516,7 +549,7 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         Transform parent = segment != null ? segment.transform : obstaclesParent;
         Quaternion rotation = Quaternion.LookRotation(sample.forward, sample.up);
 
-        GameObject safeRingObj = Instantiate(config.prefab, safePos, rotation, parent);
+        GameObject safeRingObj = Spawn(config.prefab, safePos, rotation, parent);
         spawnedObstacles.Add(safeRingObj);
         ConfigureMovement(safeRingObj, config, 0f, speedMin, speedMax);
         safeRingObj.GetComponent<ObstacleBase>()?.ResetObstacle();
@@ -524,7 +557,7 @@ public class ObstacleSpawnerSimple : MonoBehaviour
             Random.value < 0.5f ? RingObstacle.RingType.TurboWind : RingObstacle.RingType.Standard,
             splitGateScale);
 
-        GameObject riskRingObj = Instantiate(config.prefab, riskPos, rotation, parent);
+        GameObject riskRingObj = Spawn(config.prefab, riskPos, rotation, parent);
         spawnedObstacles.Add(riskRingObj);
         ConfigureMovement(riskRingObj, config, 0f, speedMin, speedMax);
         riskRingObj.GetComponent<ObstacleBase>()?.ResetObstacle();
@@ -669,7 +702,7 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         float lateralOffset = sideSign * Random.Range(0.6f, 1.6f);
         Vector3 hazardPos = mid + sample.right * lateralOffset + sample.up * Random.Range(-0.4f, 0.5f);
 
-        GameObject hazard = Instantiate(hazardPrefab, hazardPos, orientation, parent);
+        GameObject hazard = Spawn(hazardPrefab, hazardPos, orientation, parent);
         spawnedObstacles.Add(hazard);
 
         var obs = hazard.GetComponent<ObstacleBase>();
@@ -680,8 +713,8 @@ public class ObstacleSpawnerSimple : MonoBehaviour
     /// <param name="specialChance">Chance (0..1) that a ring is Turbo/Gold instead of Standard.</param>
     private RingObstacle.RingType SelectRingType(float specialChance)
     {
-        if (!spawnedHeartThisSegment && ObstacleManager.Instance != null &&
-            ObstacleManager.Instance.RemainingLives <= 2 && Random.value < 0.28f)
+        if (!spawnedHeartThisSegment && obstacleManager != null &&
+            obstacleManager.RemainingLives <= 2 && Random.value < 0.28f)
         {
             spawnedHeartThisSegment = true;
             return RingObstacle.RingType.HeartRestore;
@@ -703,7 +736,7 @@ public class ObstacleSpawnerSimple : MonoBehaviour
         {
             float t = (c + 1f) / (coinCount + 1f);
             Vector3 arcPos = Vector3.Lerp(startPos, endPos, t) + Vector3.up * (Mathf.Sin(t * Mathf.PI) * 0.8f);
-            GameObject coinObj = Instantiate(coinPickupPrefab, arcPos, orientation, parent);
+            GameObject coinObj = Spawn(coinPickupPrefab, arcPos, orientation, parent);
             spawnedObstacles.Add(coinObj);
 
             var pickup = coinObj.GetComponent<CoinPickup>();

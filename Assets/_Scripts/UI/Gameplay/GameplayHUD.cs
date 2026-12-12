@@ -10,6 +10,10 @@ using System.Text;
 /// </summary>
 public class GameplayHUD : MonoBehaviour
 {
+    [Tooltip("This scene's ObstacleManager (score, lives, Storm Surge). Wired in the scene.")]
+    [SerializeField] private ObstacleManager obstacleManager;
+    [SerializeField] private MissionManager missionManager;
+
     [Header("Score Display")]
     [SerializeField] private TextMeshProUGUI scoreText;
     [SerializeField] private string scorePrefix = "";
@@ -100,10 +104,10 @@ public class GameplayHUD : MonoBehaviour
         UpdateLivesDisplay(animateLoss: false);
         UpdateCoinsDisplay();
 
-        if (ObstacleManager.Instance != null)
+        if (obstacleManager != null)
         {
-            UpdateStormMeter(ObstacleManager.Instance.StormCharge, ObstacleManager.Instance.IsStormSurgeActive);
-            UpdateShieldBadge(ObstacleManager.Instance.HasStormShield);
+            UpdateStormMeter(obstacleManager.StormCharge, obstacleManager.IsStormSurgeActive);
+            UpdateShieldBadge(obstacleManager.HasStormShield);
         }
         else
         {
@@ -144,23 +148,23 @@ public class GameplayHUD : MonoBehaviour
 
     private void SubscribeToEvents()
     {
-        if (!subscribedToMissions && MissionManager.Instance != null)
+        if (!subscribedToMissions && missionManager != null)
         {
-            MissionManager.Instance.OnMissionCompleted += ShowMissionToast;
+            missionManager.OnMissionCompleted += ShowMissionToast;
             subscribedToMissions = true;
         }
 
-        if (isSubscribed || ObstacleManager.Instance == null) return;
+        if (isSubscribed || obstacleManager == null) return;
 
-        ObstacleManager.Instance.OnScoreChanged += UpdateScore;
-        ObstacleManager.Instance.OnObstacleInteraction += OnObstacleInteraction;
-        ObstacleManager.Instance.OnPerfectPass += OnPerfectPass;
-        ObstacleManager.Instance.OnStormChargeChanged += UpdateStormMeter;
-        ObstacleManager.Instance.OnStormSurgeChanged += HandleStormSurgeChanged;
-        ObstacleManager.Instance.OnShieldChanged += UpdateShieldBadge;
-        ObstacleManager.Instance.OnLivesChanged += HandleLivesChanged;
-        ObstacleManager.Instance.OnCoinsChanged += HandleCoinsChanged;
-        ObstacleManager.Instance.OnSpecialCallout += ShowCallout;
+        obstacleManager.OnScoreChanged += UpdateScore;
+        obstacleManager.OnObstacleInteraction += OnObstacleInteraction;
+        obstacleManager.OnPerfectPass += OnPerfectPass;
+        obstacleManager.OnStormChargeChanged += UpdateStormMeter;
+        obstacleManager.OnStormSurgeChanged += HandleStormSurgeChanged;
+        obstacleManager.OnShieldChanged += UpdateShieldBadge;
+        obstacleManager.OnLivesChanged += HandleLivesChanged;
+        obstacleManager.OnCoinsChanged += HandleCoinsChanged;
+        obstacleManager.OnSpecialCallout += ShowCallout;
         isSubscribed = true;
     }
 
@@ -171,23 +175,23 @@ public class GameplayHUD : MonoBehaviour
 
     private void OnDisable()
     {
-        if (subscribedToMissions && MissionManager.Instance != null)
+        if (subscribedToMissions && missionManager != null)
         {
-            MissionManager.Instance.OnMissionCompleted -= ShowMissionToast;
+            missionManager.OnMissionCompleted -= ShowMissionToast;
             subscribedToMissions = false;
         }
 
-        if (isSubscribed && ObstacleManager.Instance != null)
+        if (isSubscribed && obstacleManager != null)
         {
-            ObstacleManager.Instance.OnScoreChanged -= UpdateScore;
-            ObstacleManager.Instance.OnObstacleInteraction -= OnObstacleInteraction;
-            ObstacleManager.Instance.OnPerfectPass -= OnPerfectPass;
-            ObstacleManager.Instance.OnStormChargeChanged -= UpdateStormMeter;
-            ObstacleManager.Instance.OnStormSurgeChanged -= HandleStormSurgeChanged;
-            ObstacleManager.Instance.OnShieldChanged -= UpdateShieldBadge;
-            ObstacleManager.Instance.OnLivesChanged -= HandleLivesChanged;
-            ObstacleManager.Instance.OnCoinsChanged -= HandleCoinsChanged;
-            ObstacleManager.Instance.OnSpecialCallout -= ShowCallout;
+            obstacleManager.OnScoreChanged -= UpdateScore;
+            obstacleManager.OnObstacleInteraction -= OnObstacleInteraction;
+            obstacleManager.OnPerfectPass -= OnPerfectPass;
+            obstacleManager.OnStormChargeChanged -= UpdateStormMeter;
+            obstacleManager.OnStormSurgeChanged -= HandleStormSurgeChanged;
+            obstacleManager.OnShieldChanged -= UpdateShieldBadge;
+            obstacleManager.OnLivesChanged -= HandleLivesChanged;
+            obstacleManager.OnCoinsChanged -= HandleCoinsChanged;
+            obstacleManager.OnSpecialCallout -= ShowCallout;
             isSubscribed = false;
         }
     }
@@ -257,9 +261,9 @@ public class GameplayHUD : MonoBehaviour
         if (success)
         {
             UpdateComboDisplay();
-            if (ObstacleManager.Instance != null)
+            if (obstacleManager != null)
             {
-                int streak = ObstacleManager.Instance.ConsecutiveSuccesses;
+                int streak = obstacleManager.ConsecutiveSuccesses;
                 if (streak >= 3 && streak % 3 == 0)
                 {
                     ShowCallout($"x{streak} STREAK!", streakCalloutColor);
@@ -270,7 +274,7 @@ public class GameplayHUD : MonoBehaviour
         {
             UpdateComboDisplay();
             UpdateLivesDisplay(animateLoss: true);
-            if (ObstacleManager.Instance != null && ObstacleManager.Instance.RemainingLives < lastRemainingLives)
+            if (obstacleManager != null && obstacleManager.RemainingLives < lastRemainingLives)
             {
                 ShowCallout("BORDER HIT!", failCalloutColor);
                 PulseDamageVignette();
@@ -285,9 +289,9 @@ public class GameplayHUD : MonoBehaviour
 
     private void UpdateComboDisplay()
     {
-        if (ObstacleManager.Instance == null || comboText == null) return;
+        if (obstacleManager == null || comboText == null) return;
 
-        float comboMultiplier = ObstacleManager.Instance.GetComboMultiplier();
+        float comboMultiplier = obstacleManager.GetComboMultiplier();
         if (comboMultiplier > 1f)
         {
             comboText.text = comboPrefix + comboMultiplier.ToString("F1");
@@ -359,7 +363,7 @@ public class GameplayHUD : MonoBehaviour
 
     private void HandleStormSurgeChanged(bool isSurgeActive)
     {
-        UpdateStormMeter(ObstacleManager.Instance != null ? ObstacleManager.Instance.StormCharge : (isSurgeActive ? 1f : 0f), isSurgeActive);
+        UpdateStormMeter(obstacleManager != null ? obstacleManager.StormCharge : (isSurgeActive ? 1f : 0f), isSurgeActive);
 
         if (surgeGlowOverlay != null)
         {
@@ -425,10 +429,10 @@ public class GameplayHUD : MonoBehaviour
 
     private void UpdateLivesDisplay(bool animateLoss)
     {
-        if (lifeIcons == null || lifeIcons.Length == 0 || ObstacleManager.Instance == null) return;
+        if (lifeIcons == null || lifeIcons.Length == 0 || obstacleManager == null) return;
 
-        int remaining = ObstacleManager.Instance.RemainingLives;
-        int maxAllowed = ObstacleManager.Instance.MaxFailures;
+        int remaining = obstacleManager.RemainingLives;
+        int maxAllowed = obstacleManager.MaxFailures;
         for (int i = 0; i < lifeIcons.Length; i++)
         {
             Image heart = lifeIcons[i];
@@ -464,8 +468,8 @@ public class GameplayHUD : MonoBehaviour
 
     private void UpdateCoinsDisplay()
     {
-        if (coinsText == null || ObstacleManager.Instance == null) return;
-        coinsText.text = ObstacleManager.Instance.SessionCoinsEarned.ToString("N0");
+        if (coinsText == null || obstacleManager == null) return;
+        coinsText.text = obstacleManager.SessionCoinsEarned.ToString("N0");
     }
 
     private void ShowCallout(string message, Color color)
@@ -503,9 +507,9 @@ public class GameplayHUD : MonoBehaviour
 
     private void UpdateStatsDisplay()
     {
-        if (ObstacleManager.Instance == null || statsText == null) return;
+        if (obstacleManager == null || statsText == null) return;
 
-        var stats = ObstacleManager.Instance.GetStats();
+        var stats = obstacleManager.GetStats();
         if (stats.total == lastTotal && stats.success == lastSuccess && stats.failed == lastFailed)
             return;
 

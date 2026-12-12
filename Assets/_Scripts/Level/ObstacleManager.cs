@@ -1,12 +1,10 @@
 using UnityEngine;
 
 /// <summary>
-/// Singleton manager tracking obstacle interactions, combos, Storm Surge Fever Mode, shields, coins, and bird perks.
+/// Scene manager tracking obstacle interactions, combos, Storm Surge Fever Mode, shields, coins, and bird perks.
 /// </summary>
 public class ObstacleManager : MonoBehaviour
 {
-    public static ObstacleManager Instance { get; private set; }
-
     private static readonly int[] PentatonicSemitones = { 0, 2, 4, 7, 9, 12, 14, 16, 19 };
 
     [Header("Stats")]
@@ -111,32 +109,12 @@ public class ObstacleManager : MonoBehaviour
         return Mathf.Pow(2f, PentatonicSemitones[clamped] / 12f);
     }
 
+    [Tooltip("The player's bird loader; its equipped bird decides the active perk.")]
+    [SerializeField] private BirdVisualLoader birdVisualLoader;
+
     private void Awake()
     {
-        if (Instance != null && Instance != this)
-        {
-            Destroy(gameObject);
-            return;
-        }
-
-        Instance = this;
         baseMaxFailures = maxFailures;
-    }
-
-    /// <summary>
-    /// Ensure ObstacleManager exists even if not in scene
-    /// </summary>
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-    private static void EnsureInstance()
-    {
-        if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == SceneNames.MAIN_MENU)
-            return;
-
-        if (Instance == null)
-        {
-            GameObject managerObj = new GameObject("ObstacleManager (Auto-Created)");
-            managerObj.AddComponent<ObstacleManager>();
-        }
     }
 
     private void Start()
@@ -174,9 +152,8 @@ public class ObstacleManager : MonoBehaviour
 
     public void ApplyActiveBirdPerk()
     {
-        BirdVisualLoader loader = FindFirstObjectByType<BirdVisualLoader>(FindObjectsInactive.Include);
-        BirdPerkType perk = (loader != null && loader.ActiveBird != null)
-            ? loader.ActiveBird.perkType
+        BirdPerkType perk = (birdVisualLoader != null && birdVisualLoader.ActiveBird != null)
+            ? birdVisualLoader.ActiveBird.perkType
             : BirdPerkType.None;
         ApplyBirdPerk(perk);
     }
@@ -344,8 +321,7 @@ public class ObstacleManager : MonoBehaviour
         if (stormSurgeStartSound != null && AudioManager.Instance != null)
             AudioManager.Instance.PlaySFX(stormSurgeStartSound);
 
-        if (HapticFeedback.Instance != null)
-            HapticFeedback.Instance.VibrateMedium();
+        Haptics.Medium();
 
         OnStormSurgeChanged?.Invoke(true);
         OnStormChargeChanged?.Invoke(1f, true);

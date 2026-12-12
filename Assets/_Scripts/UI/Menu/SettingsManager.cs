@@ -48,17 +48,10 @@ public class SettingsManager : MonoBehaviour
     private const string VIBRATION_KEY = "Vibration";
     private const string GYRO_CONTROL_KEY = "GyroControl";
 
-    private MainMenuManager mainMenuManager;
-
-    public static SettingsManager Instance { get; private set; }
+    [SerializeField] private MainMenuManager mainMenuManager;
 
     private void Awake()
     {
-        if (Instance == null) Instance = this;
-        // Allows multiple settings managers if one is destroyed later or just use first one found
-
-        mainMenuManager = FindFirstObjectByType<MainMenuManager>();
-
         // Setup listeners
         if (backButton != null)
             backButton.onClick.AddListener(OnBackButtonClicked);
@@ -102,14 +95,6 @@ public class SettingsManager : MonoBehaviour
         LoadSettings();
     }
 
-    private void OnDestroy()
-    {
-        if (Instance == this)
-        {
-            Instance = null;
-        }
-    }
-
     #region Load/Save Settings
 
     private void LoadSettings()
@@ -134,6 +119,8 @@ public class SettingsManager : MonoBehaviour
         if (sensitivitySlider != null) sensitivitySlider.SetValueWithoutNotify(sensitivity);
         if (invertYToggle != null) invertYToggle.SetIsOnWithoutNotify(invertY);
         if (vibrationToggle != null) vibrationToggle.SetIsOnWithoutNotify(vibration);
+        if (vibrationImageToggle != null) vibrationImageToggle.SetValueWithoutNotify(vibration);
+        if (gyroControlToggle != null) gyroControlToggle.SetValueWithoutNotify(IsGyroControlEnabled());
 
         UpdateSensitivityText(sensitivity);
 
@@ -250,10 +237,7 @@ public class SettingsManager : MonoBehaviour
     private void OnVibrationToggled(bool enabled)
     {
         PlayerPrefs.SetInt(VIBRATION_KEY, enabled ? 1 : 0);
-        if (HapticFeedback.Instance != null)
-        {
-            HapticFeedback.Instance.SetVibrationEnabled(enabled);
-        }
+        Haptics.SetEnabled(enabled);
     }
 
     private void UpdateSensitivityText(float value)
@@ -289,7 +273,7 @@ public class SettingsManager : MonoBehaviour
     /// <summary>
     /// Get current music volume
     /// </summary>
-    public float GetMusicVolume()
+    public static float GetMusicVolume()
     {
         return PlayerPrefs.GetFloat(MUSIC_VOLUME_KEY, 0.8f);
     }
@@ -297,9 +281,27 @@ public class SettingsManager : MonoBehaviour
     /// <summary>
     /// Get current SFX volume
     /// </summary>
-    public float GetSFXVolume()
+    public static float GetSFXVolume()
     {
         return PlayerPrefs.GetFloat(SFX_VOLUME_KEY, 1f);
+    }
+
+    public static void SaveMusicVolume(float value)
+    {
+        PlayerPrefs.SetFloat(MUSIC_VOLUME_KEY, Mathf.Clamp01(value));
+        PlayerPrefs.Save();
+    }
+
+    public static void SaveSFXVolume(float value)
+    {
+        PlayerPrefs.SetFloat(SFX_VOLUME_KEY, Mathf.Clamp01(value));
+        PlayerPrefs.Save();
+    }
+
+    public static void SaveVibration(bool enabled)
+    {
+        PlayerPrefs.SetInt(VIBRATION_KEY, enabled ? 1 : 0);
+        PlayerPrefs.Save();
     }
 
     /// <summary>
@@ -332,10 +334,9 @@ public class SettingsManager : MonoBehaviour
         PlayerPrefs.SetInt(VIBRATION_KEY, enabled ? 1 : 0);
         if (vibrationToggle != null)
             vibrationToggle.SetIsOnWithoutNotify(enabled);
-        if (vibrationImageToggle != null && vibrationImageToggle.IsOn != enabled)
-            vibrationImageToggle.SetValue(enabled);
-        if (HapticFeedback.Instance != null)
-            HapticFeedback.Instance.SetVibrationEnabled(enabled);
+        if (vibrationImageToggle != null)
+            vibrationImageToggle.SetValueWithoutNotify(enabled);
+        Haptics.SetEnabled(enabled);
     }
 
     #endregion

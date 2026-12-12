@@ -6,6 +6,9 @@ using UnityEngine.InputSystem;
 
 public class CoreMovementController : MonoBehaviour
 {
+    [Tooltip("This scene's ObstacleManager (score, lives, Storm Surge). Wired in the scene.")]
+    [SerializeField] private ObstacleManager obstacleManager;
+
     [Header("References")]
     [SerializeField] private DynamicJoystick joystick;
     [SerializeField] private Transform playerTransform;
@@ -153,23 +156,23 @@ public class CoreMovementController : MonoBehaviour
 
     private void OnDisable()
     {
-        if (subscribedToObstacles && ObstacleManager.Instance != null)
+        if (subscribedToObstacles && obstacleManager != null)
         {
-            ObstacleManager.Instance.OnObstacleInteraction -= HandleObstacleInteraction;
-            ObstacleManager.Instance.OnPerfectPass -= HandlePerfectPass;
-            ObstacleManager.Instance.OnStormSurgeChanged -= HandleStormSurgeChanged;
+            obstacleManager.OnObstacleInteraction -= HandleObstacleInteraction;
+            obstacleManager.OnPerfectPass -= HandlePerfectPass;
+            obstacleManager.OnStormSurgeChanged -= HandleStormSurgeChanged;
             subscribedToObstacles = false;
         }
     }
 
     private void TrySubscribeObstacles()
     {
-        if (subscribedToObstacles || ObstacleManager.Instance == null) return;
-        ObstacleManager.Instance.OnObstacleInteraction += HandleObstacleInteraction;
-        ObstacleManager.Instance.OnPerfectPass += HandlePerfectPass;
-        ObstacleManager.Instance.OnStormSurgeChanged += HandleStormSurgeChanged;
+        if (subscribedToObstacles || obstacleManager == null) return;
+        obstacleManager.OnObstacleInteraction += HandleObstacleInteraction;
+        obstacleManager.OnPerfectPass += HandlePerfectPass;
+        obstacleManager.OnStormSurgeChanged += HandleStormSurgeChanged;
         subscribedToObstacles = true;
-        HandleStormSurgeChanged(ObstacleManager.Instance.IsStormSurgeActive);
+        HandleStormSurgeChanged(obstacleManager.IsStormSurgeActive);
     }
 
     private void HandleStormSurgeChanged(bool active)
@@ -295,9 +298,9 @@ public class CoreMovementController : MonoBehaviour
         if (splineRunner != null)
         {
             float scoreBonus = 0f;
-            if (ObstacleManager.Instance != null)
+            if (obstacleManager != null)
             {
-                int score = ObstacleManager.Instance.GetStats().score;
+                int score = obstacleManager.GetStats().score;
                 scoreBonus = Mathf.Min(score * speedRampPerScore, effectiveMaxSpeedBonus);
             }
 
@@ -314,7 +317,7 @@ public class CoreMovementController : MonoBehaviour
                 boostOffset = -baseFollowSpeed * stumblePenaltyFraction * Mathf.Clamp01(stumbleRemaining / Mathf.Max(stumbleDuration, 0.01f));
             }
 
-            bool isSurging = ObstacleManager.Instance != null && ObstacleManager.Instance.IsStormSurgeActive;
+            bool isSurging = obstacleManager != null && obstacleManager.IsStormSurgeActive;
             float surgeOffset = isSurging ? stormSurgeSpeedBonus : 0f;
             float launchBase = baseFollowSpeed * EvaluateLaunchFactor(flightElapsed, launchStartSpeedFactor, launchRampDuration);
             float pitchAirspeed = VerticalInput < 0f

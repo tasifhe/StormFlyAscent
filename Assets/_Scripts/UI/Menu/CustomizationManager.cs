@@ -62,7 +62,7 @@ public class CustomizationManager : MonoBehaviour
     private BirdSkin equippedSkin;
     private int currentIndex = 0;
     private readonly List<SkinButtonEntry> skinButtonEntries = new List<SkinButtonEntry>();
-    private MainMenuManager mainMenuManager;
+    [SerializeField] private MainMenuManager mainMenuManager;
 
     private const string EQUIPPED_SKIN_KEY = "EquippedSkin";
     private const string COINS_KEY = "PlayerCoins";
@@ -119,8 +119,6 @@ public class CustomizationManager : MonoBehaviour
 
     private void Awake()
     {
-        mainMenuManager = FindFirstObjectByType<MainMenuManager>();
-
         if (backButton != null)
             backButton.onClick.AddListener(OnBackButtonClicked);
 
@@ -232,8 +230,7 @@ public class CustomizationManager : MonoBehaviour
                 {
                     if (UIAudioManager.Instance != null)
                         UIAudioManager.Instance.PlayButtonClick();
-                    if (HapticFeedback.Instance != null)
-                        HapticFeedback.Instance.VibrateLight();
+                    Haptics.Light();
                     SelectSkin(capturedSkin);
                 });
             }
@@ -522,13 +519,13 @@ public class CustomizationManager : MonoBehaviour
             if (TryUnlockSkin(currentlySelectedSkin))
             {
                 if (UIAudioManager.Instance != null) UIAudioManager.Instance.PlaySuccess();
-                if (HapticFeedback.Instance != null) HapticFeedback.Instance.VibrateMedium();
+                Haptics.Medium();
                 EquipSkin(currentlySelectedSkin);
             }
             else
             {
                 if (UIAudioManager.Instance != null) UIAudioManager.Instance.PlayError();
-                if (HapticFeedback.Instance != null) HapticFeedback.Instance.VibrateLight();
+                Haptics.Light();
                 DOTween.Kill(selectButton.transform);
                 selectButton.transform.localScale = Vector3.one;
                 selectButton.transform.DOPunchPosition(new Vector3(14f, 0f, 0f), 0.25f, 12, 0.5f)
@@ -539,7 +536,7 @@ public class CustomizationManager : MonoBehaviour
         else
         {
             if (UIAudioManager.Instance != null) UIAudioManager.Instance.PlayButtonClick();
-            if (HapticFeedback.Instance != null) HapticFeedback.Instance.VibrateLight();
+            Haptics.Light();
             EquipSkin(currentlySelectedSkin);
         }
     }

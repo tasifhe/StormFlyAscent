@@ -1,6 +1,5 @@
 using System.Text;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 public enum MissionType
 {
@@ -30,9 +29,10 @@ public class MissionSlot
 /// </summary>
 public class MissionManager : MonoBehaviour
 {
-    public const int SlotCount = 3;
+    [Tooltip("This scene's ObstacleManager (score, lives, Storm Surge). Wired in the scene.")]
+    [SerializeField] private ObstacleManager obstacleManager;
 
-    public static MissionManager Instance { get; private set; }
+    public const int SlotCount = 3;
 
     [SerializeField] private AudioClip missionCompleteSound;
 
@@ -43,28 +43,8 @@ public class MissionManager : MonoBehaviour
     private int lastSessionCoins;
     private bool initialized;
 
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-    private static void EnsureInstance()
-    {
-        if (SceneManager.GetActiveScene().name == SceneNames.MAIN_MENU)
-            return;
-
-        if (Instance == null)
-        {
-            GameObject go = new GameObject("MissionManager (Auto-Created)");
-            go.AddComponent<MissionManager>();
-        }
-    }
-
     private void Awake()
     {
-        if (Instance != null && Instance != this)
-        {
-            Destroy(this);
-            return;
-        }
-
-        Instance = this;
         InitializeIfNeeded();
     }
 
@@ -76,8 +56,6 @@ public class MissionManager : MonoBehaviour
     private void OnDestroy()
     {
         Unsubscribe();
-        if (Instance == this)
-            Instance = null;
     }
 
     public void InitializeIfNeeded()
@@ -113,31 +91,31 @@ public class MissionManager : MonoBehaviour
 
     private void TrySubscribe()
     {
-        if (isSubscribed || ObstacleManager.Instance == null)
+        if (isSubscribed || obstacleManager == null)
             return;
 
-        ObstacleManager.Instance.OnObstacleInteraction += HandleObstacleInteraction;
-        ObstacleManager.Instance.OnPerfectPass += HandlePerfectPass;
-        ObstacleManager.Instance.OnCoinsChanged += HandleCoinsChanged;
-        ObstacleManager.Instance.OnStormSurgeChanged += HandleStormSurgeChanged;
-        ObstacleManager.Instance.OnNearMiss += HandleNearMiss;
-        ObstacleManager.Instance.OnHazardSmashed += HandleHazardSmashed;
-        ObstacleManager.Instance.OnScoreChanged += HandleScoreChanged;
+        obstacleManager.OnObstacleInteraction += HandleObstacleInteraction;
+        obstacleManager.OnPerfectPass += HandlePerfectPass;
+        obstacleManager.OnCoinsChanged += HandleCoinsChanged;
+        obstacleManager.OnStormSurgeChanged += HandleStormSurgeChanged;
+        obstacleManager.OnNearMiss += HandleNearMiss;
+        obstacleManager.OnHazardSmashed += HandleHazardSmashed;
+        obstacleManager.OnScoreChanged += HandleScoreChanged;
         isSubscribed = true;
     }
 
     private void Unsubscribe()
     {
-        if (!isSubscribed || ObstacleManager.Instance == null)
+        if (!isSubscribed || obstacleManager == null)
             return;
 
-        ObstacleManager.Instance.OnObstacleInteraction -= HandleObstacleInteraction;
-        ObstacleManager.Instance.OnPerfectPass -= HandlePerfectPass;
-        ObstacleManager.Instance.OnCoinsChanged -= HandleCoinsChanged;
-        ObstacleManager.Instance.OnStormSurgeChanged -= HandleStormSurgeChanged;
-        ObstacleManager.Instance.OnNearMiss -= HandleNearMiss;
-        ObstacleManager.Instance.OnHazardSmashed -= HandleHazardSmashed;
-        ObstacleManager.Instance.OnScoreChanged -= HandleScoreChanged;
+        obstacleManager.OnObstacleInteraction -= HandleObstacleInteraction;
+        obstacleManager.OnPerfectPass -= HandlePerfectPass;
+        obstacleManager.OnCoinsChanged -= HandleCoinsChanged;
+        obstacleManager.OnStormSurgeChanged -= HandleStormSurgeChanged;
+        obstacleManager.OnNearMiss -= HandleNearMiss;
+        obstacleManager.OnHazardSmashed -= HandleHazardSmashed;
+        obstacleManager.OnScoreChanged -= HandleScoreChanged;
         isSubscribed = false;
     }
 

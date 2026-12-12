@@ -6,6 +6,9 @@ using UnityEngine;
 /// </summary>
 public class DynamicAtmosphereController : MonoBehaviour
 {
+    [Tooltip("This scene's ObstacleManager (score, lives, Storm Surge). Wired in the scene.")]
+    [SerializeField] private ObstacleManager obstacleManager;
+
     private static readonly int TintId = Shader.PropertyToID("_Tint");
     private static readonly int ExposureId = Shader.PropertyToID("_Exposure");
     private static readonly int RotationId = Shader.PropertyToID("_Rotation");
@@ -68,17 +71,7 @@ public class DynamicAtmosphereController : MonoBehaviour
         }
 
         if (directionalLight == null)
-        {
-            Light[] lights = FindObjectsByType<Light>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
-            for (int i = 0; i < lights.Length; i++)
-            {
-                if (lights[i] != null && lights[i].type == LightType.Directional)
-                {
-                    directionalLight = lights[i];
-                    break;
-                }
-            }
-        }
+            directionalLight = RenderSettings.sun;
 
         if (directionalLight != null)
         {
@@ -103,14 +96,14 @@ public class DynamicAtmosphereController : MonoBehaviour
 
         int score = 0;
         bool surge = false;
-        if (ObstacleManager.Instance != null)
+        if (obstacleManager != null)
         {
-            score = ObstacleManager.Instance.GetStats().score;
-            surge = ObstacleManager.Instance.IsStormSurgeActive;
+            score = obstacleManager.GetStats().score;
+            surge = obstacleManager.IsStormSurgeActive;
         }
 
         int scoreZone = EvaluateZoneIndex(score);
-        if (scoreZone > announcedZoneIndex && ObstacleManager.Instance != null)
+        if (scoreZone > announcedZoneIndex && obstacleManager != null)
         {
             announcedZoneIndex = scoreZone;
             AnnounceZoneTransition(scoreZone);
@@ -193,21 +186,21 @@ public class DynamicAtmosphereController : MonoBehaviour
         return 0;
     }
 
-    private static void AnnounceZoneTransition(int zoneIndex)
+    private void AnnounceZoneTransition(int zoneIndex)
     {
-        if (ObstacleManager.Instance == null)
+        if (obstacleManager == null)
             return;
 
         switch (zoneIndex)
         {
             case 1:
-                ObstacleManager.Instance.TriggerSpecialCallout("SUNSET CANYON!", new Color(1f, 0.72f, 0.30f, 1f));
+                obstacleManager.TriggerSpecialCallout("SUNSET CANYON!", new Color(1f, 0.72f, 0.30f, 1f));
                 break;
             case 2:
-                ObstacleManager.Instance.TriggerSpecialCallout("THUNDER GORGE!", new Color(0.33f, 0.84f, 1f, 1f));
+                obstacleManager.TriggerSpecialCallout("THUNDER GORGE!", new Color(0.33f, 0.84f, 1f, 1f));
                 break;
             case 3:
-                ObstacleManager.Instance.TriggerSpecialCallout("VORTEX PEAK!", new Color(0.45f, 0.68f, 1f, 1f));
+                obstacleManager.TriggerSpecialCallout("VORTEX PEAK!", new Color(0.45f, 0.68f, 1f, 1f));
                 break;
         }
     }

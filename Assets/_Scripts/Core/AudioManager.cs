@@ -103,9 +103,7 @@ public class AudioManager : MonoBehaviour
                 StopCoroutine(activeFadeCoroutine);
                 activeFadeCoroutine = null;
             }
-            musicSource.volume = SettingsManager.Instance != null
-                ? SettingsManager.Instance.GetMusicVolume()
-                : PlayerPrefs.GetFloat("MusicVolume", 0.8f);
+            musicSource.volume = SettingsManager.GetMusicVolume();
             musicSource.clip = musicClip;
             musicSource.Play();
         }
@@ -153,9 +151,7 @@ public class AudioManager : MonoBehaviour
 
         // Fade in
         elapsed = 0f;
-        float targetVolume = SettingsManager.Instance != null
-            ? SettingsManager.Instance.GetMusicVolume()
-            : PlayerPrefs.GetFloat("MusicVolume", 0.8f);
+        float targetVolume = SettingsManager.GetMusicVolume();
 
         while (elapsed < halfFade)
         {

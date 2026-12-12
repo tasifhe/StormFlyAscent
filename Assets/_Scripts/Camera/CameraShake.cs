@@ -7,7 +7,6 @@ using System.Collections;
 /// </summary>
 public class CameraShake : MonoBehaviour
 {
-    public static CameraShake Instance { get; private set; }
 
     [Header("Shake Settings")]
     [SerializeField] private float shakeIntensity = 0.3f;
@@ -23,16 +22,6 @@ public class CameraShake : MonoBehaviour
 
     private void Awake()
     {
-        if (Instance == null)
-        {
-            Instance = this;
-        }
-        else
-        {
-            Destroy(this);
-            return;
-        }
-
         // Auto-find camera if not assigned
         if (cameraTransform == null)
         {
@@ -62,13 +51,7 @@ public class CameraShake : MonoBehaviour
         StopShake();
     }
 
-    private void OnDestroy()
-    {
-        if (Instance == this)
-        {
-            Instance = null;
-        }
-    }
+
 
     /// <summary>
     /// Shake the camera with given intensity and duration (uses default shakeDuration when duration <= 0)

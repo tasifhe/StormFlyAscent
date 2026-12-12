@@ -141,6 +141,44 @@
 - **Editor note:** the Game view now has a "Portrait 1080x1920" preset; use it for UI checks.
 - **Tests:** 39/39.
 
+## 5d. Hit Detection, Dependency Cleanup & UI Polish (2026-12-12, uncommitted)
+
+### Hit detection
+
+- **`FlightHitbox`** (on `Player GFX`) is the bird's collision shape: an ellipsoid.
+  - It fits itself to the equipped bird by measuring the animated mesh once the run starts. Measuring during the countdown is avoided because the rig is in its folded rest pose then.
+  - The fit uses the widest wingspan sample, the median body height and length, and per-axis forgiveness (0.72 / 0.85 / 0.80).
+  - Before the fix, the old test point sat ~0.7 units above the visible bird.
+- **`FlightHitGeometry`** holds the pure math, with unit tests:
+  - Rings use an exact projected-ellipsoid reach. It accounts for roll, yaw and pitch, and the body's length. The old radial shortcut under-reported diagonal wingtip reach.
+  - Spires use a swept ellipsoid-vs-cylinder test along the spire's own axis, so wingtips count and fast flight cannot tunnel.
+  - Coins use a swept segment test.
+- **Detection timing:** all detection runs in `LateUpdate`, so it sees the same frame's runner, steering and obstacle motion.
+- **Physics triggers no longer score.**
+- **Near-miss fix:** it now measures along the bird's travel direction. It used to use the spinning spire's `forward`, which made it fire at random.
+- **Ring radii** (4.49 / 6.03) and the **spire size** were checked against their meshes.
+
+### Dependencies
+
+- **`Find*` calls:** zero remain in `Assets/_Scripts`.
+- **`GameplayContext`:** `ObstacleSpawnerSimple` builds it from serialized scene references and injects it into everything it spawns, including hand-authored segment rings.
+- **Removed scene singletons:** `ObstacleManager`, `MissionManager`, `ImpactFeedbackManager`, `CameraShake` and `SettingsManager` are no longer singletons. Consumers use wired `[SerializeField]` references, and the auto-create hooks are gone.
+- **Haptics:** `HapticFeedback` became the static `Haptics`. It works in the menu too, light pulses are 25 ms, and the vibrator handle is cached.
+- **Remaining app-lifetime services:** `AudioManager`, `UIAudioManager`, `ObjectPool`, `LoadingScreenManager` and `MenuSceneManager` still have `Instance`. They no longer search the scene when missing.
+- **Self-registration:** `MainMenuManager` registers with `MenuSceneManager` in `Start`.
+- **21 unused scripts deleted:** the legacy Character stack and state machine, debug testers, menu setup helpers, `RingBorderCollider`, `ObstacleDebugger`, which logged on every spawned ring, `PauseButton` and others.
+
+### UI
+
+- **Settings switches:** Gyro and Vibration now show the saved value via `ImageToggle.SetValueWithoutNotify`. Before, Vibration always showed OFF although it defaults to ON.
+- **Pause menu:** uses the same saved settings and defaults as the menu. Before, it used a different default volume.
+- **Birds panel:** the showcase card fills the empty band and the portrait is larger (268 → 330).
+- **Wing trails:** thinner, shorter and fainter (width 0.30 → 0.18, life 0.4 → 0.22 s, alpha 0.85 → 0.5). Storm Surge stays bright.
+
+### Tests
+
+45/45.
+
 ## 6. Suggested Next Steps
 1. **Stage & Commit in Logical Chunks** when the user asks (e.g., (a) unused asset cleanup, (b) cliff variants + props + audio, (c) 11-bird catalog + vertex-color birds + Eagle texture rework, (d) Pigeon-first unlock hierarchy + Layer Lab UI overhaul + trail/anti-AFK fixes + tests). Remember: never add AI/Co-Authored-By trailers.
 2. **Polish Remaining UI Screens with Layer Lab `GUI Pro-CasualGame`:**

@@ -22,7 +22,19 @@ public class CoinPickup : MonoBehaviour
 
     private bool collected;
     private int arcIndex;
-    private Transform cachedPlayer;
+    private GameplayContext context;
+    private Vector3 prevPlayerCenter;
+    private bool hasPrevPlayerPos;
+
+    private const float MaxFrameTravel = 35f;
+
+    public float CollectDistance => collectDistance;
+
+    /// <summary>Receives the scene's gameplay dependencies. Called by the spawner.</summary>
+    public void Inject(GameplayContext gameplayContext)
+    {
+        context = gameplayContext;
+    }
 
     public void ConfigureArcIndex(int index)
     {
@@ -32,57 +44,59 @@ public class CoinPickup : MonoBehaviour
     public void ResetPickup()
     {
         collected = false;
+        hasPrevPlayerPos = false;
         gameObject.SetActive(true);
+    }
+
+    private void OnEnable()
+    {
+        hasPrevPlayerPos = false;
     }
 
     private void Update()
     {
         if (collected || Time.deltaTime <= 0f)
             return;
-
         transform.Rotate(0f, spinSpeed * Time.deltaTime, 0f, Space.Self);
+    }
 
-        if (cachedPlayer == null)
-            cachedPlayer = PlayerDetectionUtility.GetFlightBody();
-
-        if (cachedPlayer == null)
+    // LateUpdate: tests against where the bird actually is this frame.
+    private void LateUpdate()
+    {
+        if (collected || Time.deltaTime <= 0f)
             return;
 
-        float activeRadius = baseMagnetRadius;
-        if (ObstacleManager.Instance != null)
-        {
-            if (ObstacleManager.Instance.IsStormSurgeActive)
-                activeRadius = surgeMagnetRadius;
-            else if (ObstacleManager.Instance.ActiveBirdPerk == BirdPerkType.CoinMagnet)
-                activeRadius = perkMagnetRadius;
-        }
+        FlightHitbox hitbox = context?.PlayerHitbox;
+        if (hitbox == null)
+            return;
 
-        Vector3 toPlayer = cachedPlayer.position - transform.position;
-        float distSq = toPlayer.sqrMagnitude;
-        if (distSq <= collectDistance * collectDistance)
+        Vector3 playerCenter = hitbox.WorldCenter;
+        Vector3 prev = hasPrevPlayerPos && (playerCenter - prevPlayerCenter).sqrMagnitude <= MaxFrameTravel * MaxFrameTravel
+            ? prevPlayerCenter
+            : playerCenter;
+        prevPlayerCenter = playerCenter;
+        hasPrevPlayerPos = true;
+
+        // Swept along this frame's flight path, so a fast bird cannot skip over a coin between frames.
+        if (FlightHitGeometry.DistanceToSegment(transform.position, prev, playerCenter) <= collectDistance)
         {
             Collect();
             return;
         }
 
-        if (distSq <= activeRadius * activeRadius)
+        float activeRadius = baseMagnetRadius;
+        if (context.IsSurgeActive)
+            activeRadius = surgeMagnetRadius;
+        else if (context.ActivePerk == BirdPerkType.CoinMagnet)
+            activeRadius = perkMagnetRadius;
+
+        if ((playerCenter - transform.position).sqrMagnitude <= activeRadius * activeRadius)
         {
             transform.position = Vector3.MoveTowards(
                 transform.position,
-                cachedPlayer.position,
+                playerCenter,
                 magnetPullSpeed * Time.deltaTime
             );
-        }
-    }
-
-    private void OnTriggerEnter(Collider other)
-    {
-        if (collected)
-            return;
-
-        if (PlayerDetectionUtility.IsPlayer(other, out _))
-        {
-            Collect();
         }
     }
 
@@ -113,11 +127,8 @@ public class CoinPickup : MonoBehaviour
             }
         }
 
-        if (HapticFeedback.Instance != null)
-            HapticFeedback.Instance.VibrateLight();
-
-        if (ObstacleManager.Instance != null)
-            ObstacleManager.Instance.CollectCoin(coinValue);
+        Haptics.Light();
+        context?.Obstacles?.CollectCoin(coinValue);
 
         gameObject.SetActive(false);
     }

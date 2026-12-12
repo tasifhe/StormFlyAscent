@@ -10,6 +10,10 @@ using System.Collections;
 /// </summary>
 public class GameOverUI : MonoBehaviour
 {
+    [Tooltip("This scene's ObstacleManager (score, lives, Storm Surge). Wired in the scene.")]
+    [SerializeField] private ObstacleManager obstacleManager;
+    [SerializeField] private MissionManager missionManager;
+
     [Header("UI References")]
     [SerializeField] private GameObject gameOverPanel;
     [SerializeField] private CanvasGroup canvasGroup;
@@ -78,14 +82,14 @@ public class GameOverUI : MonoBehaviour
         if (restartButton != null) restartButton.onClick.AddListener(() => OnButtonClick(restartButton, OnRestart));
         if (mainMenuButton != null) mainMenuButton.onClick.AddListener(() => OnButtonClick(mainMenuButton, OnMainMenu));
 
-        if (ObstacleManager.Instance != null)
-            ObstacleManager.Instance.OnGameOver += ShowGameOver;
+        if (obstacleManager != null)
+            obstacleManager.OnGameOver += ShowGameOver;
     }
 
     private void OnDestroy()
     {
-        if (ObstacleManager.Instance != null)
-            ObstacleManager.Instance.OnGameOver -= ShowGameOver;
+        if (obstacleManager != null)
+            obstacleManager.OnGameOver -= ShowGameOver;
 
         activeSequence?.Kill();
         DOTween.Kill(this);
@@ -121,8 +125,7 @@ public class GameOverUI : MonoBehaviour
                 audioSource.PlayOneShot(gameOverSound);
         }
 
-        if (HapticFeedback.Instance != null)
-            HapticFeedback.Instance.VibrateHeavy();
+        Haptics.Heavy();
 
         canvasGroup.alpha = 0f;
         panelRectTransform.localScale = Vector3.one * 0.72f;
@@ -132,9 +135,9 @@ public class GameOverUI : MonoBehaviour
         activeSequence.Join(canvasGroup.DOFade(1f, animationDuration * 0.75f).SetEase(Ease.OutQuad).SetLink(gameObject));
         activeSequence.Join(panelRectTransform.DOScale(1f, animationDuration).SetEase(entryEase).SetLink(gameObject));
 
-        if (ObstacleManager.Instance != null)
+        if (obstacleManager != null)
         {
-            var stats = ObstacleManager.Instance.GetStats();
+            var stats = obstacleManager.GetStats();
             targetScore = stats.score;
 
             int highScore = PlayerPrefs.GetInt("HighScore", 0);
@@ -173,7 +176,7 @@ public class GameOverUI : MonoBehaviour
                 ringsClearedText.text = $"{stats.success}/{stats.total}";
 
             if (coinsEarnedText != null)
-                coinsEarnedText.text = $"+{ObstacleManager.Instance.SessionCoinsEarned:N0}";
+                coinsEarnedText.text = $"+{obstacleManager.SessionCoinsEarned:N0}";
 
             if (finalScoreText != null)
             {
@@ -294,7 +297,7 @@ public class GameOverUI : MonoBehaviour
         if (missionsContainer == null)
             return;
 
-        if (MissionManager.Instance == null)
+        if (missionManager == null)
         {
             missionsContainer.SetActive(false);
             return;
@@ -302,7 +305,7 @@ public class GameOverUI : MonoBehaviour
 
         missionsContainer.SetActive(true);
         if (missionsSummaryText != null)
-            missionsSummaryText.text = MissionManager.Instance.BuildSummaryRichText();
+            missionsSummaryText.text = missionManager.BuildSummaryRichText();
     }
 
     private void OnButtonClick(Button btn, System.Action action)
@@ -319,8 +322,7 @@ public class GameOverUI : MonoBehaviour
             UIAudioManager.Instance.PlayButtonClick();
         }
 
-        if (HapticFeedback.Instance != null)
-            HapticFeedback.Instance.VibrateLight();
+        Haptics.Light();
 
         DOTween.Kill(btn.transform);
         btn.transform.localScale = Vector3.one;
@@ -332,13 +334,13 @@ public class GameOverUI : MonoBehaviour
 
     private void OnRestart()
     {
-        if (ObstacleManager.Instance != null)
-            ObstacleManager.Instance.RestartGame();
+        if (obstacleManager != null)
+            obstacleManager.RestartGame();
     }
 
     private void OnMainMenu()
     {
-        if (ObstacleManager.Instance != null)
-            ObstacleManager.Instance.LoadMainMenu(mainMenuSceneName);
+        if (obstacleManager != null)
+            obstacleManager.LoadMainMenu(mainMenuSceneName);
     }
 }

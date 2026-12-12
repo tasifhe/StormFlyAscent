@@ -62,16 +62,13 @@ public class LoadingScreenManager : MonoBehaviour
 
     private static LoadingScreenManager instance;
 
-    public static LoadingScreenManager Instance
+    /// <summary>App-lifetime loading overlay, created with the Main Menu and kept across scene loads.</summary>
+    public static LoadingScreenManager Instance => instance;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
     {
-        get
-        {
-            if (instance == null)
-            {
-                instance = FindFirstObjectByType<LoadingScreenManager>(FindObjectsInactive.Include);
-            }
-            return instance;
-        }
+        instance = null;
     }
 
     private void Awake()

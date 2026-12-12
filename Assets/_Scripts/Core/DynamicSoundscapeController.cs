@@ -7,6 +7,9 @@ using UnityEngine;
 [RequireComponent(typeof(AudioSource))]
 public class DynamicSoundscapeController : MonoBehaviour
 {
+    [Tooltip("This scene's ObstacleManager (score, lives, Storm Surge). Wired in the scene.")]
+    [SerializeField] private ObstacleManager obstacleManager;
+
     [Header("Wind Range")]
     [SerializeField] private float minPitch = 0.88f;
     [SerializeField] private float maxPitch = 1.36f;
@@ -40,9 +43,9 @@ public class DynamicSoundscapeController : MonoBehaviour
 
     private void OnDisable()
     {
-        if (subscribedToSurge && ObstacleManager.Instance != null)
+        if (subscribedToSurge && obstacleManager != null)
         {
-            ObstacleManager.Instance.OnStormSurgeChanged -= HandleStormSurgeChanged;
+            obstacleManager.OnStormSurgeChanged -= HandleStormSurgeChanged;
             subscribedToSurge = false;
         }
         AudioManager.Instance?.SetMusicIntensity(false);
@@ -50,12 +53,12 @@ public class DynamicSoundscapeController : MonoBehaviour
 
     private void TrySubscribe()
     {
-        if (subscribedToSurge || ObstacleManager.Instance == null)
+        if (subscribedToSurge || obstacleManager == null)
             return;
 
-        ObstacleManager.Instance.OnStormSurgeChanged += HandleStormSurgeChanged;
+        obstacleManager.OnStormSurgeChanged += HandleStormSurgeChanged;
         subscribedToSurge = true;
-        HandleStormSurgeChanged(ObstacleManager.Instance.IsStormSurgeActive);
+        HandleStormSurgeChanged(obstacleManager.IsStormSurgeActive);
     }
 
     private void HandleStormSurgeChanged(bool active)
@@ -83,12 +86,10 @@ public class DynamicSoundscapeController : MonoBehaviour
 
         float speedFactor = movementController != null ? movementController.NormalizedSpeedFactor : 0.2f;
         float bankFactor = movementController != null ? Mathf.Abs(movementController.HorizontalInput) : 0f;
-        bool surge = ObstacleManager.Instance != null && ObstacleManager.Instance.IsStormSurgeActive;
+        bool surge = obstacleManager != null && obstacleManager.IsStormSurgeActive;
 
         float energy = Mathf.Clamp01(speedFactor * 0.65f + bankFactor * 0.25f + (surge ? 0.35f : 0f));
-        float sfxScale = SettingsManager.Instance != null
-            ? SettingsManager.Instance.GetSFXVolume()
-            : PlayerPrefs.GetFloat("SFXVolume", 1f);
+        float sfxScale = SettingsManager.GetSFXVolume();
 
         float targetPitch = Mathf.Lerp(minPitch, maxPitch, energy);
         float targetVolume = Mathf.Lerp(minVolume, maxVolume, energy) * Mathf.Clamp01(sfxScale);

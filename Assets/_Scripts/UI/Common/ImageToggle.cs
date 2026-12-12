@@ -127,8 +127,15 @@ public class ImageToggle : MonoBehaviour
 
         // Trigger event
         onValueChanged?.Invoke(isOn);
+    }
 
-        Debug.Log($"Toggle [{saveKey}] is now: {(isOn ? "ON" : "OFF")}");
+    /// <summary>
+    /// Shows a stored value without saving it or raising onValueChanged (used when a screen loads settings).
+    /// </summary>
+    public void SetValueWithoutNotify(bool value)
+    {
+        isOn = value;
+        UpdateVisualsImmediate();
     }
 
     private void UpdateVisualsImmediate()

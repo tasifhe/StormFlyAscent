@@ -6088,6 +6088,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: af620644e007484090964508da770872, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  obstacleManager: {fileID: 0}
   joystick: {fileID: 0}
   playerTransform: {fileID: 3131195693414734886}
   horizontalSpeed: 12.5
@@ -6250,6 +6251,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9b87058a78c90e143a1890436e556c9e, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::BirdTrailController
+  obstacleManager: {fileID: 0}
   wingTrails:
   - {fileID: 2985042153134825085}
   - {fileID: 2943792363623855543}
@@ -6260,9 +6262,9 @@ MonoBehaviour:
   wingParticles:
   - {fileID: 3205574588311487409}
   - {fileID: 4399172739497886944}
-  baseWingWidth: 0.3
+  baseWingWidth: 0.18
   baseTailWidth: 0.12
-  normalWingColor: {r: 0.86, g: 0.96, b: 1, a: 0.85}
+  normalWingColor: {r: 0.86, g: 0.96, b: 1, a: 0.5}
   normalTailColor: {r: 0.75, g: 0.92, b: 1, a: 0.32}
   surgeWingColor: {r: 1, g: 0.82, b: 0.24, a: 0.95}
 --- !u!54 &5644082253887410772
@@ -6657,7 +6659,7 @@ TrailRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 0
   m_MaskInteraction: 0
-  m_Time: 0.4
+  m_Time: 0.22
   m_PreviewTimeScale: 1
   m_Parameters:
     serializedVersion: 3
@@ -11911,6 +11913,7 @@ GameObject:
   - component: {fileID: 2301161543892874468}
   - component: {fileID: 6924213291330537861}
   - component: {fileID: 4268879682606434048}
+  - component: {fileID: 7172948154500766879}
   m_Layer: 0
   m_Name: Player GFX
   m_TagString: Untagged
@@ -12014,6 +12017,27 @@ SphereCollider:
   serializedVersion: 3
   m_Radius: 0.65
   m_Center: {x: 0, y: 0.1, z: 0.15}
+--- !u!114 &7172948154500766879
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7730436992818138455}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f5cab32b4d740604da96aa3971aad411, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::FlightHitbox
+  center: {x: 0, y: -0.34, z: -0.06}
+  halfExtents: {x: 1.45, y: 0.33, z: 0.7}
+  calibrateFromMesh: 1
+  calibrationSamples: 24
+  framesBetweenSamples: 3
+  settleTime: 0.3
+  forgiveness: {x: 0.72, y: 0.85, z: 0.8}
+  minHalfExtents: {x: 0.6, y: 0.2, z: 0.3}
+  maxHalfExtents: {x: 2.4, y: 0.9, z: 1.4}
 --- !u!1 &7786996997294252742
 GameObject:
   m_ObjectHideFlags: 0
@@ -12127,7 +12151,7 @@ TrailRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 0
   m_MaskInteraction: 0
-  m_Time: 0.4
+  m_Time: 0.22
   m_PreviewTimeScale: 1
   m_Parameters:
     serializedVersion: 3

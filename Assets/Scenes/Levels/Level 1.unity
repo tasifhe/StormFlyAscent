@@ -1922,6 +1922,7 @@ MonoBehaviour:
   warmupObstacleCount: 4
   coinsPerObstacle: 1
   enableDebugLogs: 0
+  birdVisualLoader: {fileID: 1005744954}
 --- !u!4 &185015842
 Transform:
   m_ObjectHideFlags: 0
@@ -1949,6 +1950,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 09ee791bdd15eaf489e48778d88a3757, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MissionManager
+  obstacleManager: {fileID: 185015841}
   missionCompleteSound: {fileID: 8300000, guid: b3d1ca4c18c7cdc4484ae1e93f4dcc78, type: 3}
 --- !u!1 &190246845
 GameObject:
@@ -6257,6 +6259,10 @@ MonoBehaviour:
   crystalClustersPerSegment: 4
   cliffPropsPerSegment: 6
   enableMilestoneArches: 1
+  obstacleManager: {fileID: 185015841}
+  playerHitbox: {fileID: 4087668388950908449}
+  playerMovement: {fileID: 1005744960}
+  impactFeedback: {fileID: 899622761}
   obstaclesParent: {fileID: 0}
   enableDebugLogs: 0
 --- !u!114 &617198343
@@ -6271,6 +6277,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 52a5ee6474c99e945a68e6c824a156ab, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DynamicAtmosphereController
+  obstacleManager: {fileID: 185015841}
   directionalLight: {fileID: 1195533343}
   daySkyboxTint: {r: 0.55, g: 0.58, b: 0.62, a: 1}
   daySkyboxExposure: 1.15
@@ -6648,6 +6655,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 610f7a10e8a0ece43b4006fde268046e, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  obstacleManager: {fileID: 185015841}
+  missionManager: {fileID: 185015843}
   scoreText: {fileID: 1785151860}
   scorePrefix: 
   comboText: {fileID: 748079917}
@@ -6696,6 +6705,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f7930c81f05836c4c8d58fa7e293ea5b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  obstacleManager: {fileID: 185015841}
+  missionManager: {fileID: 185015843}
   gameOverPanel: {fileID: 1250142052}
   canvasGroup: {fileID: 1250142056}
   panelRectTransform: {fileID: 358312991}
@@ -8637,6 +8648,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 39681ede98142954dbe12603a02cbd6f, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  obstacleManager: {fileID: 185015841}
   pauseMenuPanel: {fileID: 905621392}
   openPauseButton: {fileID: 1638320238}
   closeButton: {fileID: 1855234828}
@@ -8652,6 +8664,7 @@ MonoBehaviour:
   panelEaseIn: 27
   panelEaseOut: 26
   blurBackground: {fileID: 1783502616}
+  gameStartManager: {fileID: 943511054}
 --- !u!1 &873192014
 GameObject:
   m_ObjectHideFlags: 0
@@ -8894,7 +8907,6 @@ GameObject:
   m_Component:
   - component: {fileID: 899622760}
   - component: {fileID: 899622761}
-  - component: {fileID: 899622762}
   m_Layer: 0
   m_Name: Impact Feedback Manager
   m_TagString: Untagged
@@ -8929,6 +8941,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e1ccad28a1ab8534e97ce817c658bb03, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  obstacleManager: {fileID: 185015841}
+  cameraShake: {fileID: 4087668388950908448}
   lightImpact:
     cameraShakeIntensity: 1
     cameraShakeDuration: 0.3
@@ -8954,19 +8968,6 @@ MonoBehaviour:
   enableChromaticAberration: 0
   timeSlowAmount: 0.3
   timeSlowDuration: 0.15
---- !u!114 &899622762
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 899622759}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f767098c34c3e974388397984cdac9ca, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::HapticFeedback
-  enableVibration: 1
 --- !u!1 &904358182
 GameObject:
   m_ObjectHideFlags: 0
@@ -9611,6 +9612,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7c76bb72530f82f41b2109305d4eda6f, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DynamicSoundscapeController
+  obstacleManager: {fileID: 185015841}
   minPitch: 0.88
   maxPitch: 1.36
   minVolume: 0.22
@@ -9737,7 +9739,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: cdec8e4f94bca0548b2f60537f77b722, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  character: {fileID: 0}
+  playerMovement: {fileID: 1005744960}
+  playerRunner: {fileID: 4087668388950908450}
   countdownController: {fileID: 943511055}
   maxWaitTime: 5
   maxOverlayWait: 4
@@ -21763,6 +21766,10 @@ PrefabInstance:
       propertyPath: joystick
       value: 
       objectReference: {fileID: 392303063}
+    - target: {fileID: 3357075493433387961, guid: 56508c643977a674c93c0a6b2dc5c12f, type: 3}
+      propertyPath: obstacleManager
+      value: 
+      objectReference: {fileID: 185015841}
     - target: {fileID: 3636254452355602838, guid: 56508c643977a674c93c0a6b2dc5c12f, type: 3}
       propertyPath: m_LocalPosition.x
       value: 0
@@ -21819,6 +21826,10 @@ PrefabInstance:
       propertyPath: 'm_Materials.Array.data[0]'
       value: 
       objectReference: {fileID: 2100000, guid: 5745b967d131aca46b105a8d7a87150d, type: 2}
+    - target: {fileID: 8971975342673710926, guid: 56508c643977a674c93c0a6b2dc5c12f, type: 3}
+      propertyPath: obstacleManager
+      value: 
+      objectReference: {fileID: 185015841}
     m_RemovedComponents:
     - {fileID: 4319398831264261569, guid: 56508c643977a674c93c0a6b2dc5c12f, type: 3}
     m_RemovedGameObjects: []
@@ -21852,6 +21863,28 @@ MonoBehaviour:
   shakeFrequency: 25
   shakeDuration: 0.3
   cameraTransform: {fileID: 2120508619}
+--- !u!114 &4087668388950908449 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 7172948154500766879, guid: 56508c643977a674c93c0a6b2dc5c12f, type: 3}
+  m_PrefabInstance: {fileID: 4087668388950908446}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f5cab32b4d740604da96aa3971aad411, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::FlightHitbox
+--- !u!114 &4087668388950908450 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 7400949656452305420, guid: 56508c643977a674c93c0a6b2dc5c12f, type: 3}
+  m_PrefabInstance: {fileID: 4087668388950908446}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ea2fa2f688cc3ee4ca853244d65c4f47, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

@@ -1,18 +1,20 @@
 using UnityEngine;
-using Dreamteck.Forever;
 
 /// <summary>
-/// Centralized utility for detecting player collisions in obstacles
-/// Provides consistent, robust player detection across all obstacle types
+/// Registry for the player's identity and collision shape. The player registers itself
+/// (CoreMovementController on Awake, FlightHitbox on enable), so nothing here searches the scene.
+/// Obstacles receive the hitbox from the spawner; this registry is the fallback for obstacles
+/// placed by hand in a scene.
 /// </summary>
 public static class PlayerDetectionUtility
 {
-    // Cached player root transform (identity: tag, collider ancestry)
+    // Player root (identity: tag, collider ancestry)
     private static Transform cachedPlayer;
 
-    // Cached transform that actually steers through the world (Player GFX under the spline-following root).
-    // Positional checks (ring crossing, hazard hits, coin pickup) must use this, not the root.
+    // Transform that actually steers through the world (Player GFX under the spline-following root).
     private static Transform cachedFlightBody;
+
+    private static FlightHitbox activeHitbox;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStatics()
@@ -21,8 +23,7 @@ public static class PlayerDetectionUtility
     }
 
     /// <summary>
-    /// Check if a collider belongs to the player
-    /// Returns true if player detected, outputs player transform
+    /// Check if a collider belongs to the player. Returns true if detected and outputs the player root.
     /// </summary>
     public static bool IsPlayer(Collider collider, out Transform playerTransform)
     {
@@ -30,14 +31,12 @@ public static class PlayerDetectionUtility
 
         if (collider == null) return false;
 
-        // 1. Check cached player hierarchy first
         if (cachedPlayer != null && (collider.transform == cachedPlayer || collider.transform.IsChildOf(cachedPlayer)))
         {
             playerTransform = cachedPlayer;
             return true;
         }
 
-        // 2. Check collider and any ancestor for Player tag
         Transform current = collider.transform;
         while (current != null)
         {
@@ -50,15 +49,6 @@ public static class PlayerDetectionUtility
             current = current.parent;
         }
 
-        // 3. Check for player controller components in parent hierarchy
-        Character character = collider.GetComponentInParent<Character>();
-        if (character != null)
-        {
-            playerTransform = character.transform;
-            CachePlayer(playerTransform);
-            return true;
-        }
-
         CoreMovementController coreMovement = collider.GetComponentInParent<CoreMovementController>();
         if (coreMovement != null)
         {
@@ -67,35 +57,21 @@ public static class PlayerDetectionUtility
             return true;
         }
 
-        ProjectedPlayer projectedPlayer = collider.GetComponentInParent<ProjectedPlayer>();
-        if (projectedPlayer != null)
-        {
-            playerTransform = projectedPlayer.transform;
-            CachePlayer(playerTransform);
-            return true;
-        }
-
         return false;
     }
 
-    /// <summary>
-    /// Manually cache the player transform for faster lookups
-    /// </summary>
     public static void CachePlayer(Transform player)
     {
-        if (player != null && cachedPlayer != player)
-        {
+        if (player != null)
             cachedPlayer = player;
-        }
     }
 
-    /// <summary>
-    /// Clear the cached player (call when reloading scenes)
-    /// </summary>
+    /// <summary>Clears everything (scene reloads, tests).</summary>
     public static void ClearCache()
     {
         cachedPlayer = null;
         cachedFlightBody = null;
+        activeHitbox = null;
     }
 
     /// <summary>
@@ -108,43 +84,31 @@ public static class PlayerDetectionUtility
         cachedFlightBody = flightBody != null ? flightBody : root;
     }
 
+    public static void RegisterHitbox(FlightHitbox hitbox)
+    {
+        if (hitbox != null)
+            activeHitbox = hitbox;
+    }
+
+    public static void UnregisterHitbox(FlightHitbox hitbox)
+    {
+        if (activeHitbox == hitbox)
+            activeHitbox = null;
+    }
+
+    /// <summary>The registered player hitbox, or null before the player has spawned.</summary>
+    public static FlightHitbox ActiveHitbox => activeHitbox;
+
     /// <summary>
     /// The transform whose world position is the bird's real position (moves with steering).
     /// Falls back to the player root when no flight body is registered.
     /// </summary>
     public static Transform GetFlightBody()
     {
-        if (cachedFlightBody != null)
-            return cachedFlightBody;
-        return GetOrFindPlayer();
+        return cachedFlightBody != null ? cachedFlightBody : cachedPlayer;
     }
 
-    /// <summary>
-    /// Get the cached player root transform, resolving CoreMovementController first to guarantee
-    /// we target the flight root rather than any tagged child mesh/bone.
-    /// </summary>
-    public static Transform GetOrFindPlayer()
-    {
-        if (cachedPlayer == null)
-        {
-            CoreMovementController movement = Object.FindFirstObjectByType<CoreMovementController>();
-            if (movement != null)
-            {
-                cachedPlayer = movement.transform;
-            }
-            else
-            {
-                GameObject playerObj = GameObject.FindGameObjectWithTag("Player");
-                if (playerObj != null)
-                    cachedPlayer = playerObj.transform;
-            }
-        }
-        return cachedPlayer;
-    }
-
-    /// <summary>
-    /// Get the cached player transform (may be null)
-    /// </summary>
+    /// <summary>The registered player root (may be null).</summary>
     public static Transform GetCachedPlayer()
     {
         return cachedPlayer;

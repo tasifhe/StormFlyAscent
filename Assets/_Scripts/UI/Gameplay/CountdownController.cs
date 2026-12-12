@@ -77,8 +77,7 @@ public class CountdownController : MonoBehaviour
             if (countdownBeep != null && AudioManager.Instance != null)
                 AudioManager.Instance.PlaySFX(countdownBeep);
 
-            if (HapticFeedback.Instance != null)
-                HapticFeedback.Instance.VibrateLight();
+            Haptics.Light();
 
             float elapsed = 0f;
             while (elapsed < countdownDuration)
@@ -93,8 +92,7 @@ public class CountdownController : MonoBehaviour
         if (goBeep != null && AudioManager.Instance != null)
             AudioManager.Instance.PlaySFX(goBeep);
 
-        if (HapticFeedback.Instance != null)
-            HapticFeedback.Instance.VibrateMedium();
+        Haptics.Medium();
 
         float goElapsed = 0f;
         while (goElapsed < goTextDuration)

@@ -7,7 +7,11 @@ using System.Collections;
 /// </summary>
 public class ImpactFeedbackManager : MonoBehaviour
 {
-    public static ImpactFeedbackManager Instance { get; private set; }
+    [Tooltip("This scene's ObstacleManager (score, lives, Storm Surge). Wired in the scene.")]
+    [SerializeField] private ObstacleManager obstacleManager;
+
+    [Tooltip("Camera shake on the gameplay camera. Wired in the scene.")]
+    [SerializeField] private CameraShake cameraShake;
 
     [Header("Impact Types")]
     [SerializeField] private ImpactSettings lightImpact;
@@ -44,16 +48,6 @@ public class ImpactFeedbackManager : MonoBehaviour
 
     private void Awake()
     {
-        if (Instance == null)
-        {
-            Instance = this;
-        }
-        else
-        {
-            Destroy(gameObject);
-            return;
-        }
-
         audioSource = GetComponent<AudioSource>();
         if (audioSource == null)
         {
@@ -95,20 +89,20 @@ public class ImpactFeedbackManager : MonoBehaviour
         if (settings == null) return;
 
         // Camera Shake
-        if (CameraShake.Instance != null)
+        if (cameraShake != null)
         {
-            CameraShake.Instance.Shake(settings.cameraShakeIntensity, settings.cameraShakeDuration);
+            cameraShake.Shake(settings.cameraShakeIntensity, settings.cameraShakeDuration);
         }
 
         // Haptic Feedback
-        if (settings.triggerHaptics && HapticFeedback.Instance != null)
+        if (settings.triggerHaptics)
         {
             if (settings.cameraShakeIntensity >= 1.5f)
-                HapticFeedback.Instance.VibrateHeavy();
+                Haptics.Heavy();
             else if (settings.cameraShakeIntensity >= 0.8f)
-                HapticFeedback.Instance.VibrateMedium();
+                Haptics.Medium();
             else
-                HapticFeedback.Instance.VibrateLight();
+                Haptics.Light();
         }
 
         // Audio - route through AudioManager so SFX volume setting applies
@@ -193,7 +187,7 @@ public class ImpactFeedbackManager : MonoBehaviour
         yield return new WaitForSecondsRealtime(timeSlowDuration);
 
         // Only restore if game was not paused or ended during the freeze window
-        if (Time.timeScale > 0f && (ObstacleManager.Instance == null || !ObstacleManager.Instance.IsGameOver))
+        if (Time.timeScale > 0f && (obstacleManager == null || !obstacleManager.IsGameOver))
         {
             Time.timeScale = preFreezeTimeScale;
         }

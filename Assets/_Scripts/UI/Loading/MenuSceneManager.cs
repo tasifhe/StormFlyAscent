@@ -25,16 +25,21 @@ public class MenuSceneManager : MonoBehaviour
     private bool isLoading = false;
     private static MenuSceneManager instance;
 
-    public static MenuSceneManager Instance
+    /// <summary>App-lifetime scene loader, created with the Main Menu and kept across scene loads.</summary>
+    public static MenuSceneManager Instance => instance;
+
+    private MainMenuManager mainMenu;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
     {
-        get
-        {
-            if (instance == null)
-            {
-                instance = FindFirstObjectByType<MenuSceneManager>();
-            }
-            return instance;
-        }
+        instance = null;
+    }
+
+    /// <summary>Called by the Main Menu screen when its scene loads.</summary>
+    public void RegisterMainMenu(MainMenuManager menu)
+    {
+        mainMenu = menu;
     }
 
     private void Awake()
@@ -391,10 +396,9 @@ public class MenuSceneManager : MonoBehaviour
 
         if (currentScene == mainMenuSceneName)
         {
-            MainMenuManager menuManager = FindFirstObjectByType<MainMenuManager>();
-            if (menuManager != null)
+            if (mainMenu != null)
             {
-                menuManager.HideAllPanels();
+                mainMenu.HideAllPanels();
                 Debug.Log("[MenuSceneManager] Hidden main menu panels");
             }
         }
@@ -405,11 +409,8 @@ public class MenuSceneManager : MonoBehaviour
     /// </summary>
     private void InitializeMainMenu()
     {
-        MainMenuManager menuManager = FindFirstObjectByType<MainMenuManager>();
-        if (menuManager != null)
-        {
-            menuManager.ShowMainMenu();
-        }
+        if (mainMenu != null)
+            mainMenu.ShowMainMenu();
     }
 
     /// <summary>

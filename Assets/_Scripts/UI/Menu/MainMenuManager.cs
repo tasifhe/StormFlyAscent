@@ -58,12 +58,6 @@ public class MainMenuManager : MonoBehaviour
 
     private void Awake()
     {
-        // Get scene manager
-        sceneManager = MenuSceneManager.Instance;
-        if (sceneManager == null)
-        {
-            sceneManager = FindFirstObjectByType<MenuSceneManager>();
-        }
 
         // Setup button listeners
         if (startButton != null)
@@ -106,6 +100,12 @@ public class MainMenuManager : MonoBehaviour
 
     private void Start()
     {
+        // App-lifetime scene loader (persists across scenes). Start runs after every Awake in the
+        // scene, so the loader exists by now; the menu registers itself with it.
+        sceneManager = MenuSceneManager.Instance;
+        if (sceneManager != null)
+            sceneManager.RegisterMainMenu(this);
+
         // Initialize particle effects
         if (menuParticles != null && enableParticleEffects)
         {

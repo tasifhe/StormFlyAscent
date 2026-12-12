@@ -12,6 +12,9 @@ using Touch = UnityEngine.InputSystem.EnhancedTouch.Touch;
 /// </summary>
 public class SplashScreenManager : MonoBehaviour
 {
+    [Tooltip("Main menu shown when the splash finishes. Wired in the scene.")]
+    [SerializeField] private MainMenuManager mainMenuManager;
+
     [Header("UI References")]
     [SerializeField] private GameObject splashPanel;
     [SerializeField] private TextMeshProUGUI tapToStartText;
@@ -282,11 +285,8 @@ public class SplashScreenManager : MonoBehaviour
             if (splashPanel != null)
                 splashPanel.SetActive(false);
 
-            MainMenuManager mainMenu = FindFirstObjectByType<MainMenuManager>();
-            if (mainMenu != null)
-            {
-                mainMenu.ShowMainMenu();
-            }
+            if (mainMenuManager != null)
+                mainMenuManager.ShowMainMenu();
 
             isTransitioning = false;
             yield break;
@@ -321,11 +321,8 @@ public class SplashScreenManager : MonoBehaviour
             splashPanel.SetActive(false);
         
         // Notify main menu manager to show
-        MainMenuManager legacyMainMenu = FindFirstObjectByType<MainMenuManager>();
-        if (legacyMainMenu != null)
-        {
-            legacyMainMenu.ShowMainMenu();
-        }
+        if (mainMenuManager != null)
+            mainMenuManager.ShowMainMenu();
         
         // Fade back in
         if (fadeImage != null)

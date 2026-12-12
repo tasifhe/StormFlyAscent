@@ -565,44 +565,174 @@ namespace StormFlyAscent.Tests.EditMode
             Assert.AreSame(gfx, movement.FlightBody);
         }
 
-        [Test]
-        public void RingObstacle_RotateIntoBirdFrameFollowsBank()
+        private static float BruteForceMaxReach(Vector2 c, Vector2 a, Vector2 b)
         {
-            // Level bird: unchanged
-            float x = 1.5f, y = -2f;
-            RingObstacle.RotateIntoBirdFrame(ref x, ref y, 1f, 0f);
-            Assert.AreEqual(1.5f, x, 0.0001f);
-            Assert.AreEqual(-2f, y, 0.0001f);
-
-            // Bird banked 90deg (wings vertical): a point straight above is along the wing axis
-            x = 0f; y = 3f;
-            RingObstacle.RotateIntoBirdFrame(ref x, ref y, 0f, 1f);
-            Assert.AreEqual(3f, x, 0.0001f);
-            Assert.AreEqual(0f, y, 0.0001f);
-
-            // Degenerate projection leaves the point untouched
-            x = 0.7f; y = 0.4f;
-            RingObstacle.RotateIntoBirdFrame(ref x, ref y, 0f, 0f);
-            Assert.AreEqual(0.7f, x, 0.0001f);
-            Assert.AreEqual(0.4f, y, 0.0001f);
+            float max = 0f;
+            for (int i = 0; i < 20000; i++)
+            {
+                float t = i * (2f * Mathf.PI / 20000f);
+                max = Mathf.Max(max, (c + a * Mathf.Cos(t) + b * Mathf.Sin(t)).magnitude);
+            }
+            return max;
         }
 
         [Test]
-        public void RingObstacle_BankedWingsClipRimThatLevelWingsClear()
+        public void FlightHitGeometry_ProjectedReachMatchesTheTrueOutline()
         {
-            const float inner = 4.49f, outer = 6.03f, wing = 2.0f, body = 0.65f, perfect = 0.5f;
+            // Axis-aligned: reach along x is centre +/- the wing half-width.
+            FlightHitGeometry.ProjectedReach(new Vector2(3f, 0f), new Vector2(1.45f, 0f), new Vector2(0f, 0.65f), Vector2.zero,
+                out float min, out float max);
+            Assert.AreEqual(4.45f, max, 0.01f);
+            Assert.AreEqual(1.55f, min, 0.01f);
 
-            // Level bird 3m above center: short body axis points at the rim -> clean pass
-            float x = 0f, y = 3f;
-            RingObstacle.RotateIntoBirdFrame(ref x, ref y, 1f, 0f);
+            // Off-centre on a diagonal: the farthest wingtip is not on the radial line, which the old
+            // "centre + extent along the radius" shortcut missed. Compare against a dense brute force.
+            Vector2 c = new Vector2(2.5f, 2.5f), wing = new Vector2(2f, 0f), body = new Vector2(0f, 0.65f);
+            FlightHitGeometry.ProjectedReach(c, wing, body, Vector2.zero, out _, out float exactMax);
+            float truth = BruteForceMaxReach(c, wing, body);
+            Assert.AreEqual(truth, exactMax, 0.01f);
+
+            float ux = c.x / c.magnitude, uy = c.y / c.magnitude;
+            float oldShortcut = c.magnitude + Mathf.Sqrt(ux * ux * 4f + uy * uy * 0.65f * 0.65f);
+            Assert.Greater(truth - oldShortcut, 0.05f, "The old shortcut under-reported the wingtip reach");
+
+            // Origin inside the outline -> nearest distance is zero.
+            FlightHitGeometry.ProjectedReach(new Vector2(0.5f, 0f), new Vector2(1.45f, 0f), new Vector2(0f, 0.65f), Vector2.zero,
+                out float insideMin, out _);
+            Assert.AreEqual(0f, insideMin, 0.0001f);
+        }
+
+        [Test]
+        public void FlightHitGeometry_BankedWingsClipRimThatLevelWingsClear()
+        {
+            const float inner = 4.49f, outer = 6.03f, perfect = 0.5f;
+            Vector2 above = new Vector2(0f, 3f);
+
+            // Level bird 3 units above centre: the short body axis points at the rim -> clean pass.
             Assert.AreEqual(RingObstacle.CrossingResult.PassClean,
-                RingObstacle.EvaluateEllipticalPlaneCrossing(x, y, inner, outer, wing, body, perfect));
+                FlightHitGeometry.ClassifyRingCrossing(above, new Vector2(2f, 0f), new Vector2(0f, 0.65f), Vector2.zero, inner, outer, perfect));
 
-            // Same spot, bird banked 90deg: wingtip now points at the rim -> border hit
-            x = 0f; y = 3f;
-            RingObstacle.RotateIntoBirdFrame(ref x, ref y, 0f, 1f);
+            // Same spot, banked 90 degrees: a wingtip now points at the rim -> rim hit.
             Assert.AreEqual(RingObstacle.CrossingResult.HitBorder,
-                RingObstacle.EvaluateEllipticalPlaneCrossing(x, y, inner, outer, wing, body, perfect));
+                FlightHitGeometry.ClassifyRingCrossing(above, new Vector2(0f, 2f), new Vector2(-0.65f, 0f), Vector2.zero, inner, outer, perfect));
+        }
+
+        [Test]
+        public void FlightHitGeometry_YawShortensTheWingsAndPitchShowsTheBodyLength()
+        {
+            const float inner = 4.49f, outer = 6.03f, perfect = 0.5f;
+            Vector2 side = new Vector2(3.3f, 0f);
+
+            // Flying square-on, 3.3 + 2 > 4.49 -> the wingtip clips.
+            Assert.AreEqual(RingObstacle.CrossingResult.HitBorder,
+                FlightHitGeometry.ClassifyRingCrossing(side, new Vector2(2f, 0f), new Vector2(0f, 0.4f), Vector2.zero, inner, outer, perfect));
+
+            // Yawed 60 degrees through the ring: the wings project to half length, 3.3 + 1 < 4.49 -> clean.
+            float yawCos = Mathf.Cos(60f * Mathf.Deg2Rad);
+            Assert.AreEqual(RingObstacle.CrossingResult.PassClean,
+                FlightHitGeometry.ClassifyRingCrossing(side, new Vector2(2f * yawCos, 0f), new Vector2(0f, 0.4f), Vector2.zero, inner, outer, perfect));
+
+            // Diving steeply near the top of the hole: the body's length now spans vertically and clips.
+            Vector2 high = new Vector2(0f, 3.9f);
+            Assert.AreEqual(RingObstacle.CrossingResult.PassClean,
+                FlightHitGeometry.ClassifyRingCrossing(high, new Vector2(1.45f, 0f), new Vector2(0f, 0.33f), Vector2.zero, inner, outer, perfect));
+            float pitchSin = Mathf.Sin(50f * Mathf.Deg2Rad);
+            Assert.AreEqual(RingObstacle.CrossingResult.HitBorder,
+                FlightHitGeometry.ClassifyRingCrossing(high, new Vector2(1.45f, 0f), new Vector2(0f, 0.33f), new Vector2(0f, 0.9f * pitchSin), inner, outer, perfect));
+        }
+
+        [Test]
+        public void FlightHitGeometry_SpireSweepCatchesWingtipsAndFastFlight()
+        {
+            Vector3 wing = new Vector3(1.45f, 0f, 0f), height = new Vector3(0f, 0.33f, 0f), length = new Vector3(0f, 0f, 0.7f);
+            Vector3 spire = Vector3.zero;
+            const float radius = 0.88f, halfHeight = 1.9f;
+
+            // Body passes 1.8 to the side: only the wingtip (0.88 + 1.45 = 2.33) reaches the spire -> hit.
+            Assert.IsTrue(FlightHitGeometry.SweptEllipsoidHitsCylinder(
+                new Vector3(1.8f, 0f, -1f), new Vector3(1.8f, 0f, 1f), wing, height, length, spire, Vector3.up, radius, halfHeight));
+
+            // 2.6 to the side clears it.
+            Assert.IsFalse(FlightHitGeometry.SweptEllipsoidHitsCylinder(
+                new Vector3(2.6f, 0f, -1f), new Vector3(2.6f, 0f, 1f), wing, height, length, spire, Vector3.up, radius, halfHeight));
+
+            // A single huge step straight through the spire (low frame rate) still registers.
+            Assert.IsTrue(FlightHitGeometry.SweptEllipsoidHitsCylinder(
+                new Vector3(0f, 0f, -12f), new Vector3(0f, 0f, 12f), wing, height, length, spire, Vector3.up, radius, halfHeight));
+
+            // Flying over the top of the spire clears it.
+            Assert.IsFalse(FlightHitGeometry.SweptEllipsoidHitsCylinder(
+                new Vector3(0f, 2.6f, -1f), new Vector3(0f, 2.6f, 1f), wing, height, length, spire, Vector3.up, radius, halfHeight));
+        }
+
+        [Test]
+        public void FlightHitGeometry_CoinSweepCollectsAlongTheWholeFramePath()
+        {
+            Vector3 coin = new Vector3(0f, 0f, 5f);
+            Assert.AreEqual(0f, FlightHitGeometry.DistanceToSegment(coin, Vector3.zero, new Vector3(0f, 0f, 10f)), 0.0001f);
+            Assert.AreEqual(5f, FlightHitGeometry.DistanceToSegment(coin, Vector3.zero, Vector3.zero), 0.0001f);
+            Assert.AreEqual(1f, FlightHitGeometry.DistanceToSegment(new Vector3(1f, 0f, 5f), Vector3.zero, new Vector3(0f, 0f, 10f)), 0.0001f);
+        }
+
+        [Test]
+        public void FlightHitbox_FitShapeAppliesForgivenessAndClamps()
+        {
+            Vector3 forgive = new Vector3(0.72f, 0.85f, 0.8f);
+            Vector3 min = new Vector3(0.6f, 0.2f, 0.3f), max = new Vector3(2.4f, 0.9f, 1.4f);
+
+            Vector3 pigeon = FlightHitbox.FitShape(2.07f, 0.39f, 0.89f, forgive, min, max);
+            Assert.AreEqual(2.07f * 0.72f, pigeon.x, 0.001f);
+            Assert.AreEqual(0.39f * 0.85f, pigeon.y, 0.001f);
+            Assert.AreEqual(0.89f * 0.8f, pigeon.z, 0.001f);
+
+            Vector3 extreme = FlightHitbox.FitShape(9f, 0.01f, 5f, forgive, min, max);
+            Assert.AreEqual(max.x, extreme.x, 0.001f);
+            Assert.AreEqual(min.y, extreme.y, 0.001f);
+            Assert.AreEqual(max.z, extreme.z, 0.001f);
+        }
+
+        [Test]
+        public void RingObstacle_EvaluateCrossingUsesTheHitboxNotThePivot()
+        {
+            RingObstacle ring = Track(new GameObject("Ring")).AddComponent<RingObstacle>();
+            ring.ConfigureRingType(RingObstacle.RingType.Standard, 1f);
+
+            GameObject body = Track(new GameObject("Player GFX"));
+            FlightHitbox hitbox = body.AddComponent<FlightHitbox>();
+            hitbox.SetShape(new Vector3(0f, -0.34f, 0f), new Vector3(1.45f, 0.33f, 0.7f));
+
+            // Bird pivot 3.5 below the ring centre; the visible bird (hitbox) sits a further 0.34 down.
+            // 3.84 + 0.33 = 4.17 < 4.49 -> clean. Measured at the pivot +0.38 (the old test point) it
+            // would have looked like 3.12 from centre, far from the rim it actually comes close to.
+            body.transform.position = new Vector3(0f, -3.5f, 0f);
+            Vector3 local = ring.transform.InverseTransformPoint(hitbox.WorldCenter);
+            Assert.AreEqual(-3.84f, local.y, 0.001f);
+            Assert.AreEqual(RingObstacle.CrossingResult.PassClean,
+                ring.EvaluateCrossing(hitbox, local + Vector3.back, local + Vector3.forward));
+
+            // Banking hard at the same spot swings a wing toward the rim -> rim hit.
+            body.transform.rotation = Quaternion.Euler(0f, 0f, 80f);
+            local = ring.transform.InverseTransformPoint(hitbox.WorldCenter);
+            Assert.AreEqual(RingObstacle.CrossingResult.HitBorder,
+                ring.EvaluateCrossing(hitbox, local + Vector3.back, local + Vector3.forward));
+        }
+
+        [Test]
+        public void GameplayContext_InjectsEveryObstacleAndCoinUnderARoot()
+        {
+            GameObject root = Track(new GameObject("Segment"));
+            RingObstacle ring = new GameObject("Ring").AddComponent<RingObstacle>();
+            ring.transform.SetParent(root.transform, false);
+            HazardObstacle hazard = new GameObject("Spire").AddComponent<HazardObstacle>();
+            hazard.transform.SetParent(root.transform, false);
+            hazard.gameObject.SetActive(false);
+
+            Assert.IsFalse(ring.IsInjected);
+            var context = new GameplayContext(null, null, null, null);
+            context.InjectInto(root);
+
+            Assert.IsTrue(ring.IsInjected);
+            Assert.IsTrue(hazard.IsInjected, "Inactive obstacles are injected too");
         }
 
         [Test]

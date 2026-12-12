@@ -1,8 +1,8 @@
 using UnityEngine;
 
 /// <summary>
-/// Base class for all obstacles in the game
-/// Handles collision detection and basic obstacle behavior
+/// Base class for rings and hazards. Scene dependencies arrive through <see cref="Inject"/>
+/// from the spawner; an obstacle that was never injected stays inert instead of searching the scene.
 /// </summary>
 public abstract class ObstacleBase : MonoBehaviour
 {
@@ -28,130 +28,72 @@ public abstract class ObstacleBase : MonoBehaviour
     protected bool hasBeenTriggered = false;
     protected Renderer obstacleRenderer;
 
+    protected GameplayContext Context { get; private set; }
+    protected ObstacleManager Manager => Context?.Obstacles;
+    protected FlightHitbox PlayerHitbox => Context?.PlayerHitbox;
+
+    public bool IsInjected => Context != null;
+
     protected virtual void Awake()
     {
         obstacleRenderer = GetComponentInChildren<Renderer>();
     }
 
-    protected virtual void Start()
+    /// <summary>Receives the scene's gameplay dependencies. Called by the spawner.</summary>
+    public void Inject(GameplayContext context)
     {
-        // Verify setup
-        var colliders = GetComponentsInChildren<Collider>();
-        int triggerCount = 0;
-        foreach (var col in colliders)
-        {
-            if (col.isTrigger) triggerCount++;
-        }
-
-        if (enableDebugLogs)
-        {
-            Debug.Log($"[ObstacleBase] {gameObject.name} initialized - Triggers: {triggerCount}, ObstacleManager: {ObstacleManager.Instance != null}");
-        }
-
-        if (triggerCount == 0)
-        {
-            Debug.LogError($"[ObstacleBase] {gameObject.name} has NO TRIGGER COLLIDERS! Add a collider and check 'Is Trigger'");
-        }
-
-        if (ObstacleManager.Instance == null)
-        {
-            Debug.LogError("[ObstacleBase] ObstacleManager.Instance is NULL! Add ObstacleManager to your scene!");
-        }
+        Context = context;
+        OnInjected();
     }
 
-    /// <summary>
-    /// Called when player enters the obstacle trigger
-    /// </summary>
-    protected virtual void OnTriggerEnter(Collider other)
-    {
-        if (hasBeenTriggered) return;
-
-        // Use centralized player detection utility
-        if (PlayerDetectionUtility.IsPlayer(other, out Transform playerTransform))
-        {
-            if (enableDebugLogs)
-            {
-                Debug.Log($"[ObstacleBase] Detected player collision: {playerTransform.name}");
-            }
-            hasBeenTriggered = true;
-            HandlePlayerInteraction(playerTransform.gameObject);
-        }
-    }
+    protected virtual void OnInjected() { }
 
     /// <summary>
-    /// Handle the interaction logic when player passes through
+    /// Physics triggers are not used for scoring: each obstacle runs an exact analytic test against
+    /// the player's FlightHitbox, so a stray collider overlap can never double-count a hit.
     /// </summary>
+    protected virtual void OnTriggerEnter(Collider other) { }
+
+    /// <summary>Handle the interaction logic when the player reaches this obstacle.</summary>
     protected abstract void HandlePlayerInteraction(GameObject player);
 
     protected virtual int GetBonusCoins() => 0;
     protected virtual float GetChargeScale() => 1f;
 
-    /// <summary>
-    /// Play success feedback with musical pentatonic streak chimes and perfect-pass juice.
-    /// </summary>
+    /// <summary>Success feedback with pentatonic streak chimes and perfect-pass haptics.</summary>
     protected virtual void OnSuccess(bool isPerfect = false)
     {
         if (enableDebugLogs)
-        {
-            Debug.Log($"[ObstacleBase] ✓ OnSuccess(isPerfect={isPerfect}) called for {gameObject.name}");
-        }
+            Debug.Log($"[ObstacleBase] OnSuccess(isPerfect={isPerfect}) for {gameObject.name}");
 
         if (successMaterial != null && obstacleRenderer != null)
-        {
             obstacleRenderer.sharedMaterial = successMaterial;
-        }
 
-        int streak = ObstacleManager.Instance != null ? ObstacleManager.Instance.ConsecutiveSuccesses : 0;
-        float pitch = ObstacleManager.GetPentatonicPitch(streak);
-        PlayObstacleSound(successSound, pitch);
+        int streak = Manager != null ? Manager.ConsecutiveSuccesses : 0;
+        PlayObstacleSound(successSound, ObstacleManager.GetPentatonicPitch(streak));
 
-        if (HapticFeedback.Instance != null)
-        {
-            if (isPerfect)
-                HapticFeedback.Instance.VibrateMedium();
-            else
-                HapticFeedback.Instance.VibrateLight();
-        }
-
-        // Notify scoring system
-        if (ObstacleManager.Instance != null)
-        {
-            ObstacleManager.Instance.OnObstaclePassed(this, true, isPerfect, GetBonusCoins(), GetChargeScale());
-        }
+        if (isPerfect)
+            Haptics.Medium();
         else
-        {
-            Debug.LogError("[ObstacleBase] Cannot notify ObstacleManager - Instance is NULL!");
-        }
+            Haptics.Light();
+
+        Manager?.OnObstaclePassed(this, true, isPerfect, GetBonusCoins(), GetChargeScale());
     }
 
-    /// <summary>
-    /// Play fail feedback
-    /// </summary>
+    /// <summary>Failure feedback: impact juice, fail sound, and the scoring notification.</summary>
     protected virtual void OnFail()
     {
         if (enableDebugLogs)
-        {
-            Debug.Log($"[ObstacleBase] ✗ OnFail() called for {gameObject.name}");
-        }
+            Debug.Log($"[ObstacleBase] OnFail() for {gameObject.name}");
 
-        // **TRIGGER IMPACT FEEDBACK** - Camera shake, haptics, visual effects
-        if (ImpactFeedbackManager.Instance != null)
-        {
-            ImpactFeedbackManager.Instance.TriggerMediumImpact(transform.position);
-        }
+        Context?.Impact?.TriggerMediumImpact(transform.position);
 
         if (failMaterial != null && obstacleRenderer != null)
-        {
             obstacleRenderer.sharedMaterial = failMaterial;
-        }
 
         PlayObstacleSound(failSound);
 
-        // Notify scoring system
-        if (ObstacleManager.Instance != null)
-        {
-            ObstacleManager.Instance.OnObstaclePassed(this, false);
-        }
+        Manager?.OnObstaclePassed(this, false);
     }
 
     protected void PlayObstacleSound(AudioClip clip, float pitch = 1f)
@@ -171,16 +113,12 @@ public abstract class ObstacleBase : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// Reset obstacle for object pooling
-    /// </summary>
+    /// <summary>Reset obstacle for reuse.</summary>
     public virtual void ResetObstacle()
     {
         hasBeenTriggered = false;
 
         if (normalMaterial != null && obstacleRenderer != null)
-        {
             obstacleRenderer.sharedMaterial = normalMaterial;
-        }
     }
 }
